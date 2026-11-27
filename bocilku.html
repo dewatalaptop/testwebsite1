@@ -5,43 +5,83 @@
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
 <title>CalmChat</title>
 <script>
-// ===== SAKLAR BLOKIR SEMENTARA =====
-// true  = aplikasi ditutup: gambar pemberitahuan menutupi layar, tidak ada yang bisa diklik/diketik.
-// false = aplikasi dibuka kembali seperti biasa.
-// Data TIDAK disentuh: pesan di Firebase & pengaturan di perangkat tetap utuh selama diblokir.
-var APP_DIBLOKIR = true;
-if (APP_DIBLOKIR) (function () {
-  var IMG = 'assets/images/aplikasi-ditutup.jpg';
+// ===== SAKLAR BLOKIR (LANGSUNG DARI FIREBASE) =====
+// Saklar utama: dokumen Firestore  appStatus/calmchat  { blokir: true | false }  di project chatbot-dolan-sawah-v2.
+// Semua perangkat yang sedang membuka aplikasi memantau dokumen itu secara langsung, jadi blokir/buka
+// berlaku dalam hitungan detik tanpa perlu muat ulang dan tanpa push ke GitHub.
+// Selama blokir aktif, aturan Firestore juga menolak akses ke obrolan (versi lama yang tersimpan di cache ikut terkunci).
+// Data TIDAK disentuh: pesan, profil, dan pengaturan tetap utuh.
+// APP_DIBLOKIR = true memaksa blokir dari kode (cadangan bila Firebase tidak bisa dipakai).
+var APP_DIBLOKIR = false;
+var CC_BUILD = '2026-11-27-saklar';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
+(function () {
+  var IMG = 'assets/images/aplikasi-ditutup.jpg', mode = 'buka', pernahBlok = false;
   var css = document.createElement('style');
   css.textContent =
-    'html,body{overflow:hidden!important;overscroll-behavior:none!important;touch-action:none!important}' +
+    'html.cc-blok,html.cc-blok body{overflow:hidden!important;overscroll-behavior:none!important;touch-action:none!important}' +
     '#blokirApp{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;' +
     'background:rgba(20,16,30,.78);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);touch-action:none;user-select:none;-webkit-user-select:none}' +
     '#blokirApp img{display:block;width:min(100%,960px);max-height:92vh;object-fit:contain;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.5);' +
     'pointer-events:none;-webkit-user-drag:none;animation:blokirMasuk .35s ease-out}' +
-    '@keyframes blokirMasuk{from{opacity:0;transform:scale(.96)}}';
+    '#blokirApp .cc-spin{width:42px;height:42px;border-radius:50%;border:4px solid rgba(255,255,255,.25);border-top-color:#fff;animation:ccPutar .8s linear infinite}' +
+    '@keyframes blokirMasuk{from{opacity:0;transform:scale(.96)}}@keyframes ccPutar{to{transform:rotate(360deg)}}';
   document.head.appendChild(css);
   var ov = document.createElement('div');
   ov.id = 'blokirApp'; ov.setAttribute('role', 'alertdialog'); ov.setAttribute('aria-modal', 'true');
-  ov.setAttribute('aria-label', 'Maaf, aplikasi ini sudah tidak dapat digunakan');
-  ov.innerHTML = '<img src="' + IMG + '" alt="Maaf, aplikasi ini sudah tidak dapat digunakan">';
+  var gambar = '<img src="' + IMG + '" alt="Maaf, aplikasi ini sudah tidak dapat digunakan">';
+  new Image().src = IMG;                                                  // muat gambar lebih dulu agar langsung tampil saat diblokir
   // semua elemen lain dibuat "inert": tidak bisa difokus, diklik, atau diketik (juga lewat tombol Tab)
   function kunci() {
-    if (!document.body) return;
+    if (mode === 'buka' || !document.body) return;
     if (ov.parentNode !== document.body || document.body.lastElementChild !== ov) document.body.appendChild(ov);
     var c = document.body.children;
-    for (var i = 0; i < c.length; i++) if (c[i] !== ov && !c[i].hasAttribute('inert')) { c[i].setAttribute('inert', ''); c[i].setAttribute('aria-hidden', 'true'); }
+    for (var i = 0; i < c.length; i++) if (c[i] !== ov && !c[i].hasAttribute('inert')) { c[i].setAttribute('inert', ''); c[i].setAttribute('data-cc-inert', ''); }
     if (document.activeElement && document.activeElement !== document.body) try { document.activeElement.blur(); } catch (e) {}
   }
-  function tolak(e) { if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation(); }
+  function lepas() {
+    if (ov.parentNode) ov.parentNode.removeChild(ov);
+    var c = document.querySelectorAll('[data-cc-inert]'); for (var i = 0; i < c.length; i++) { c[i].removeAttribute('inert'); c[i].removeAttribute('data-cc-inert'); }
+  }
+  function tolak(e) { if (mode === 'buka') return; if (e.cancelable) e.preventDefault(); e.stopImmediatePropagation(); }
   ['keydown', 'keypress', 'keyup', 'click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchmove', 'touchend',
    'wheel', 'contextmenu', 'submit', 'input', 'focusin', 'paste', 'drop', 'dragstart'].forEach(function (t) { window.addEventListener(t, tolak, { capture: true, passive: false }); });
-  document.addEventListener('DOMContentLoaded', function () {
-    kunci();
-    new MutationObserver(kunci).observe(document.body, { childList: true });   // elemen yang dibuat aplikasi belakangan ikut terkunci
-  });
+  // mode: 'blok' (gambar), 'tunggu' (status belum diketahui: layar tertutup sebentar), 'buka'
+  function setMode(m) {
+    if (APP_DIBLOKIR) m = 'blok';
+    if (m === mode) return; var dari = mode; mode = m;
+    if (m === 'blok') { pernahBlok = true; ov.setAttribute('aria-label', 'Maaf, aplikasi ini sudah tidak dapat digunakan'); ov.innerHTML = gambar; }
+    else if (m === 'tunggu') { ov.setAttribute('aria-label', 'Memuat'); ov.innerHTML = '<div class="cc-spin"></div>'; }
+    document.documentElement.classList.toggle('cc-blok', m !== 'buka');
+    if (m === 'buka') { lepas(); if (pernahBlok && dari === 'blok') location.reload(); }   // koneksi obrolan sempat ditolak saat diblokir: muat ulang agar segar
+    else kunci();
+  }
+  var simpan = null; try { simpan = localStorage.getItem('cc-blokir'); } catch (e) {}
+  setMode(APP_DIBLOKIR || simpan === '1' ? 'blok' : simpan === '0' ? 'buka' : 'tunggu');
+  if (mode === 'tunggu') setTimeout(function () { if (mode === 'tunggu') setMode('buka'); }, 7000);   // Firebase tak menjawab: jangan kunci selamanya (data tetap dijaga aturan Firestore)
+  window.__ccStatus = function (blok) { try { localStorage.setItem('cc-blokir', blok ? '1' : '0'); } catch (e) {} setMode(blok ? 'blok' : 'buka'); };
+  document.addEventListener('DOMContentLoaded', function () { kunci(); new MutationObserver(kunci).observe(document.body, { childList: true }); });
   if (document.body) kunci();
+  // ===== selalu versi terbaru: cek saat aplikasi dibuka kembali / tiap 3 menit, muat ulang bila ada versi baru =====
+  var cekT = 0;
+  function cekVersi() {
+    if (Date.now() - cekT < 20000 || !window.fetch) return; cekT = Date.now();
+    fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      var m = /var CC_BUILD = '([^']+)'/.exec(t); if (m && m[1] !== CC_BUILD) location.reload();
+    }).catch(function () {});
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) cekVersi(); });
+  window.addEventListener('focus', cekVersi); window.addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
+  setInterval(cekVersi, 180000);
 })();
+</script>
+<script type="module">
+// pemantau saklar blokir: koneksi Firebase sendiri (terpisah dari aplikasi obrolan) agar tetap jalan walau obrolan ditolak
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+try {
+  const app = initializeApp({ apiKey: "AIzaSyDkSAxnbKHUbc4T-jQg6xVUiHyd4i0XiP0", authDomain: "chatbot-dolan-sawah-v2.firebaseapp.com", projectId: "chatbot-dolan-sawah-v2" }, "ccSaklar");
+  onSnapshot(doc(getFirestore(app), "appStatus", "calmchat"), (s) => window.__ccStatus(s.exists() && s.data().blokir === true), (e) => console.warn("saklar", e.code));
+} catch (e) { console.warn("saklar", e); }
 </script>
 <script>
 // Terapkan tema tersimpan SEBELUM body dirender, supaya tidak ada kedipan

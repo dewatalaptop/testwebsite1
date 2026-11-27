@@ -21,14 +21,13 @@
 // verifikasi PIN di server (Cloud Function) — perubahan arsitektur lebih
 // besar, bukan sekadar ganti rules.
 
+// STATUS 2026-11-27: isi di bawah adalah aturan yang SEDANG AKTIF (dirilis lewat API), termasuk saklar blokir
+// appStatus/calmchat { blokir: true|false } + ccBuka() di semua koleksi CalmChat. Data tidak pernah dihapus oleh saklar ini.
+
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ── Koleksi APLIKASI LAIN di project Firebase yang sama — JANGAN DIHAPUS.
-    // Project ini dipakai bersama oleh chatbot lain (mis. reservasi) yang
-    // memakai koleksi berikut. Baris ini mengembalikan akses seperti semula
-    // (rules versi sebelum CalmChat menambahkan aturan di bawah).
     match /knowledgeBase/{docId} {
       allow read, write: if true;
     }
@@ -36,28 +35,37 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // Saklar blokir CalmChat (dibaca juga oleh aplikasi): appStatus/calmchat { blokir: true|false }.
+    // Hanya bisa diubah pemilik lewat konsol/akun admin, tidak dari aplikasi.
+    match /appStatus/{id} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+    function ccBuka() {
+      return !exists(/databases/$(database)/documents/appStatus/calmchat)
+        || get(/databases/$(database)/documents/appStatus/calmchat).data.get('blokir', false) != true;
+    }
+
     function isValidUser(id) {
       return id == 'user1' || id == 'user2';
     }
 
-    // Dokumen room itu sendiri — dipakai untuk pesan yang disematkan (pin)
     match /rooms/{roomId} {
-      allow get: if true;
-      // pinnedMessage = pesan disematkan; chatBackground = latar chat kustom (admin).
-      allow write: if request.resource.data.keys().hasOnly(['pinnedMessage','chatBackground']);
+      allow get: if ccBuka() && true;
+      allow write: if ccBuka() && request.resource.data.keys().hasOnly(['pinnedMessage','chatBackground']);
     }
 
     match /rooms/{roomId}/dates/{dateId} {
-      allow get, list: if true; // dipakai utk riwayat chat & migrasi
-      allow create, update: if request.resource.data.keys()
+      allow get, list: if ccBuka() && true;
+      allow create, update: if ccBuka() && request.resource.data.keys()
             .hasOnly(['date','created','migratedAt'])
           && request.resource.data.date is string
           && request.resource.data.date.size() <= 10;
-      allow delete: if false;
+      allow delete: if ccBuka() && false;
 
       match /messages/{msgId} {
-        allow get, list: if true;
-        allow create: if isValidUser(request.resource.data.senderId)
+        allow get, list: if ccBuka() && true;
+        allow create: if ccBuka() && isValidUser(request.resource.data.senderId)
             && request.resource.data.senderName is string
             && request.resource.data.senderName.size() <= 30
             && request.resource.data.type in ['text','photo','video','voice','sticker']
@@ -67,97 +75,83 @@ service cloud.firestore {
                  'senderId','senderName','type','content','timestamp',
                  'reactions','replyTo','replyPreview','duration',
                  'storagePath','mimeType','isGif',
-                 // Thumbnail foto/video (dibuat otomatis di klien) — tanpa dua
-                 // field ini, SEMUA foto/video gagal terkirim (permission-denied).
                  'thumbUrl','thumbPath'
                ]);
-        // Hanya field ini yang boleh berubah lewat update (edit/reaksi/read)
-        allow update: if request.resource.data.diff(resource.data).affectedKeys()
+        allow update: if ccBuka() && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['content','edited','editedAt','reactions','readBy']);
-        allow delete: if isValidUser(resource.data.senderId);
+        allow delete: if ccBuka() && isValidUser(resource.data.senderId);
       }
     }
 
-    // Impor riwayat WhatsApp (tempel teks ekspor WA). Tanpa blok ini, fitur
-    // "Impor WhatsApp" selalu gagal (permission-denied) karena jatuh ke
-    // catch-all deny di bawah. Dokumen induk menyimpan judul/metadata, lalu
-    // isi pesannya di subkoleksi messages/ (ditulis per-batch).
     match /rooms/{roomId}/waImports/{importId} {
-      allow get, list: if true;
-      allow create, update: if isValidUser(request.resource.data.createdBy)
+      allow get, list: if ccBuka() && true;
+      allow create, update: if ccBuka() && isValidUser(request.resource.data.createdBy)
           && request.resource.data.keys().hasOnly([
                'title','createdAt','createdBy','meName','participants',
                'messageCount','firstDate','lastDate'
              ]);
-      allow delete: if true; // dihapus dari daftar oleh salah satu pasangan
+      allow delete: if ccBuka() && true;
 
       match /messages/{waMsgId} {
-        allow get, list: if true;
-        allow create: if request.resource.data.keys().hasOnly([
+        allow get, list: if ccBuka() && true;
+        allow create: if ccBuka() && request.resource.data.keys().hasOnly([
                'seq','sender','content','type','mediaKind','caption','timestamp'
              ])
             && request.resource.data.content is string
             && request.resource.data.content.size() <= 20000;
-        allow update: if false;
-        allow delete: if true;
+        allow update: if ccBuka() && false;
+        allow delete: if ccBuka() && true;
       }
     }
 
     match /rooms/{roomId}/typing/{uid} {
-      allow get, list: if true;
-      allow write: if isValidUser(uid)
+      allow get, list: if ccBuka() && true;
+      allow write: if ccBuka() && isValidUser(uid)
           && request.resource.data.keys().hasOnly(['typing','ts'])
           && request.resource.data.typing is bool;
     }
 
     match /rooms/{roomId}/stories/{storyId} {
-      allow get, list: if true;
-      allow create: if isValidUser(request.resource.data.authorId)
+      allow get, list: if ccBuka() && true;
+      allow create: if ccBuka() && isValidUser(request.resource.data.authorId)
           && request.resource.data.keys().hasOnly([
                'authorId','authorName','mediaUrl','mediaType','storagePath','caption',
                'createdAt','expiresAt'
              ]);
-      // Hanya field viewedBy (status "dilihat") yang boleh diubah setelah dibuat
-      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+      allow update: if ccBuka() && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['viewedBy']);
-      allow delete: if isValidUser(resource.data.authorId);
+      allow delete: if ccBuka() && isValidUser(resource.data.authorId);
     }
 
-    // Story yang disimpan permanen (highlight) — tidak ikut expire/terhapus otomatis
     match /rooms/{roomId}/highlights/{highlightId} {
-      allow get, list: if true;
-      allow create: if isValidUser(request.resource.data.authorId)
+      allow get, list: if ccBuka() && true;
+      allow create: if ccBuka() && isValidUser(request.resource.data.authorId)
           && request.resource.data.keys().hasOnly([
                'authorId','authorName','mediaUrl','mediaType','storagePath','caption','createdAt'
              ]);
-      allow update: if false;
-      allow delete: if isValidUser(resource.data.authorId);
+      allow update: if ccBuka() && false;
+      allow delete: if ccBuka() && isValidUser(resource.data.authorId);
     }
 
-    // pinHash tersimpan di sini — lihat catatan di atas, field ini TETAP
-    // bisa dibaca siapa pun yang punya firebaseConfig (app butuh baca ini
-    // untuk verifikasi PIN di sisi klien). PIN 4 digit tetap rentan brute
-    // force offline oleh siapa pun yang mendapat hash ini.
     match /profiles/{uid} {
-      allow get: if true;
-      allow list: if false;
-      allow write: if isValidUser(uid)
+      allow get: if ccBuka() && true;
+      allow list: if ccBuka() && false;
+      allow write: if ccBuka() && isValidUser(uid)
           && request.resource.data.keys().hasOnly([
                'name','pinHash','photoURL','updatedAt','resetBy','lastActive'
              ]);
     }
 
     match /stickers/{stickerId} {
-      allow get, list: if true;
-      allow create: if isValidUser(request.resource.data.uploaderId)
+      allow get, list: if ccBuka() && true;
+      allow create: if ccBuka() && isValidUser(request.resource.data.uploaderId)
           && request.resource.data.keys().hasOnly([
                'url','storagePath','uploaderId','uploaderName','isGif','createdAt'
              ]);
-      allow update: if false;
-      allow delete: if true; // uploader & admin hapus stiker (dicek di app)
+      allow update: if ccBuka() && false;
+      allow delete: if ccBuka() && true;
     }
 
-    // Tutup semua path lain secara default.
     match /{document=**} {
       allow read, write: if false;
     }

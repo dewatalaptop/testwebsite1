@@ -303,6 +303,15 @@ select.input,.select{cursor:pointer;}
 .wrapper{max-width:1920px;margin:auto;padding:24px 28px 56px;position:relative;z-index:1;}
 .view{display:none;}
 .view.active{display:block;}
+.data-toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+.data-toolbar .input{flex:1;min-width:220px;width:auto;}
+.data-toolbar .select{width:auto;min-width:180px;}
+.data-count{font-size:12px;color:var(--text3);margin-bottom:8px;}
+.data-table-wrap{overflow:auto;max-height:70vh;background:var(--bg3);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-sm);}
+.data-table{width:100%;border-collapse:collapse;font-size:12.5px;white-space:nowrap;color:var(--text);}
+.data-table th{position:sticky;top:0;background:var(--surface2);text-align:left;padding:10px 12px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text3);border-bottom:1px solid var(--border);}
+.data-table td{padding:9px 12px;border-bottom:1px solid var(--border);}
+.data-table tbody tr:hover{background:var(--surface2);}
 
 /* ============================================================
    HERO
@@ -636,7 +645,9 @@ select.input,.select{cursor:pointer;}
   .brand-sub{display:none;}
   .kpi-grid{grid-template-columns:repeat(2,1fr);}
   .notif-panel{width:calc(100vw - 22px);right:11px;}
-  .topbar-tabs{display:none;}
+  .topbar{flex-wrap:wrap;height:auto;min-height:58px;padding:8px 10px;row-gap:8px;}
+  .topbar-tabs{order:3;width:100%;}
+  .topbar-tabs .topbar-tab{flex:1;padding:8px 4px;font-size:12px;}
   .global-emp-row{grid-template-columns:minmax(0,1fr) auto auto;}
   .notif-btn{width:38px;height:38px;font-size:18px;}
   .kpi-grid-2{grid-template-columns:repeat(3,1fr);}
@@ -811,6 +822,7 @@ select.input,.select{cursor:pointer;}
     <div class="topbar-tabs">
       <button class="topbar-tab active" id="tabOutlets" data-view="viewOutlets">🏢 Outlet</button>
       <button class="topbar-tab" id="tabDashboard" data-view="viewDashboard">📊 Dashboard</button>
+      <button class="topbar-tab" id="tabData" data-view="viewData">📋 Data Karyawan</button>
     </div>
     <div style="display:flex;align-items:center;gap:10px;">
       <div class="col-switcher" id="colSwitcher">
@@ -923,6 +935,17 @@ select.input,.select{cursor:pointer;}
     <!-- DASHBOARD VIEW -->
     <div id="viewDashboard" class="view">
       <div id="dashboardContent"></div>
+    </div>
+
+    <!-- DATA KARYAWAN VIEW -->
+    <div id="viewData" class="view">
+      <div class="data-toolbar">
+        <input type="search" class="input" id="dataSearch" placeholder="Cari nama, No ID, NIK, atau rekening..." aria-label="Cari karyawan">
+        <select class="select" id="dataOutlet" aria-label="Pilih outlet"></select>
+        <button class="btn btn-primary" id="dataExport">⬇ Download Excel</button>
+      </div>
+      <div class="data-count" id="dataCount"></div>
+      <div class="data-table-wrap"><table class="data-table"><thead id="dataHead"></thead><tbody id="dataBody"></tbody></table></div>
     </div>
 
     <!-- PROFILE VIEW -->
@@ -1582,12 +1605,82 @@ function switchView(viewId){
   document.querySelectorAll('.topbar-tab').forEach(function(t){t.classList.toggle('active',t.dataset.view===viewId);});
   var cs=document.getElementById('colSwitcher'); if(cs)cs.style.display=viewId==='viewOutlets'?'flex':'none';
   if(viewId==='viewDashboard')renderDashboard();
+  if(viewId==='viewData')renderDataView();
 }
 
 /* ============================================================
    PROFILE VIEW - openProfile, renderProfileView, saveProfile
 ============================================================ */
 var _profileCtx = { outletId: null, employeeId: null };
+var _profileFrom = 'viewOutlets';
+
+/* ============================================================
+   DATA KARYAWAN (tabel)
+============================================================ */
+var DATA_COLS = ['Outlet','No ID','Nama','Tanggal Masuk','Tgl Habis Kontrak','Status PKP','NIK','Nama Bank','No Rek','Atas Nama Rek'];
+
+function dataRows() {
+  var sel = document.getElementById('dataOutlet').value;
+  var q = document.getElementById('dataSearch').value.trim().toLowerCase();
+  var out = [];
+  state.outlets.forEach(function(o){
+    if (sel && o.id !== sel) return;
+    (o.employees || []).forEach(function(e){
+      var p = e.profileData || {};
+      var masuk = p.tglMasukThn ? [p.tglMasukTgl, p.tglMasukBln, p.tglMasukThn].filter(Boolean).map(function(x){ return String(x).padStart(2,'0'); }).join('/') : '';
+      var habis = e.contractEnd ? formatDate(e.contractEnd) : '';
+      var cells = [o.name, p.nomorPekerja, e.name, masuk, habis, p.statusPkp, p.nik, p.namaBank, p.noRek, p.atasNamaRek].map(function(v){ return String(v || ''); });
+      if (!q || cells.join(' ').toLowerCase().indexOf(q) !== -1) out.push({ outletId: o.id, empId: e.id, cells: cells });
+    });
+  });
+  out.sort(function(a,b){ return a.cells[0].localeCompare(b.cells[0]) || a.cells[2].localeCompare(b.cells[2]); });
+  return out;
+}
+
+function renderDataView() {
+  var sel = document.getElementById('dataOutlet');
+  var keep = sel.value;
+  sel.innerHTML = '';
+  sel.add(new Option('Semua outlet', ''));
+  state.outlets.forEach(function(o){ sel.add(new Option(o.name, o.id)); });
+  sel.value = state.outlets.some(function(o){ return o.id === keep; }) ? keep : '';
+  var head = document.getElementById('dataHead');
+  head.innerHTML = '';
+  var tr = head.insertRow();
+  DATA_COLS.forEach(function(c){ var th = document.createElement('th'); th.textContent = c; tr.appendChild(th); });
+  paintDataRows();
+}
+
+function paintDataRows() {
+  var rows = dataRows();
+  var body = document.getElementById('dataBody');
+  body.innerHTML = '';
+  rows.forEach(function(r){
+    var tr = body.insertRow();
+    r.cells.forEach(function(v, i){
+      var td = tr.insertCell();
+      if (i === 2) {
+        var a = document.createElement('span');
+        a.className = 'emp-name-link'; a.textContent = v;
+        a.addEventListener('click', function(){ openProfile(r.outletId, r.empId); });
+        td.appendChild(a);
+      } else td.textContent = v || '-';
+    });
+  });
+  if (!rows.length) { var td = body.insertRow().insertCell(); td.colSpan = DATA_COLS.length; td.textContent = 'Tidak ada karyawan yang cocok.'; }
+  document.getElementById('dataCount').textContent = rows.length + ' karyawan. Klik nama untuk melengkapi data.';
+}
+
+function exportDataExcel() {
+  if (typeof XLSX === 'undefined') { showToast('Pustaka Excel belum termuat.', 'error'); return; }
+  var rows = dataRows();
+  if (!rows.length) { showToast('Tidak ada data untuk diunduh.', 'error'); return; }
+  var ws = XLSX.utils.aoa_to_sheet([DATA_COLS].concat(rows.map(function(r){ return r.cells; })));
+  ws['!cols'] = [18,10,28,15,18,12,20,14,20,28].map(function(w){ return { wch: w }; });
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Data Karyawan');
+  XLSX.writeFile(wb, 'data-karyawan-' + todayISO() + '.xlsx');
+}
 
 function openProfile(outletId, employeeId) {
   var outlet = state.outlets.find(function(o){ return o.id === outletId; });
@@ -1595,6 +1688,7 @@ function openProfile(outletId, employeeId) {
   var emp = (outlet.employees || []).find(function(e){ return e.id === employeeId; });
   if (!emp) return;
   _profileCtx = { outletId: outletId, employeeId: employeeId };
+  _profileFrom = _activeView === 'viewData' ? 'viewData' : 'viewOutlets';
   switchView('viewProfile');
   renderProfileView(outlet, emp);
 }
@@ -1615,8 +1709,8 @@ function renderProfileView(outlet, emp) {
   backBar.className = 'profile-back-bar';
   var backBtn = document.createElement('button');
   backBtn.className = 'profile-back-btn';
-  backBtn.innerHTML = '\u2190 Kembali ke ' + escapeHtml(outlet.name);
-  backBtn.addEventListener('click', function(){ switchView('viewOutlets'); requestAnimationFrame(render); });
+  backBtn.innerHTML = '\u2190 Kembali ke ' + (_profileFrom === 'viewData' ? 'Data Karyawan' : escapeHtml(outlet.name));
+  backBtn.addEventListener('click', function(){ switchView(_profileFrom); requestAnimationFrame(render); });
   backBar.appendChild(backBtn);
   pc.appendChild(backBar);
 
@@ -1666,6 +1760,13 @@ function renderProfileView(outlet, emp) {
     buildProfileField('Link KTP (Google Drive)', 'pKtpUrl', 'url', emp.ktpUrl || '', 'https://drive.google.com/...'),
   ]);
   leftCol.appendChild(secPribadi);
+
+  leftCol.appendChild(buildProfileSection('\uD83C\uDFE6 Status PKP & Rekening', [
+    buildProfileField('Status PKP', 'pStatusPkp', 'text', p.statusPkp || '', 'Isi status PKP'),
+    buildProfileField('Nama Bank', 'pNamaBank', 'text', p.namaBank || '', 'Contoh: BCA'),
+    buildProfileField('No. Rekening', 'pNoRek', 'text', p.noRek || '', 'Angka saja', 30),
+    buildProfileField('Atas Nama Rekening', 'pAtasNamaRek', 'text', p.atasNamaRek || '', 'Sesuai buku tabungan'),
+  ]));
 
   // Section: Data Keluarga
   var secKeluarga = buildProfileSection('\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC66 Data Istri/Suami & Anak', [
@@ -1864,6 +1965,10 @@ async function doSaveProfile(outletId, employeeId, btn) {
     exp2Nama:     readProfileField('pExp2Nama'),
     exp2Posisi:   readProfileField('pExp2Posisi'),
     exp2Tahun:    readProfileField('pExp2Tahun'),
+    statusPkp:    readProfileField('pStatusPkp').trim(),
+    namaBank:     readProfileField('pNamaBank').trim(),
+    noRek:        readProfileField('pNoRek').trim(),
+    atasNamaRek:  readProfileField('pAtasNamaRek').trim(),
     updatedAt:    new Date().toISOString()
   };
 
@@ -3120,6 +3225,11 @@ function wireAppButtons(){
   document.querySelectorAll('.topbar-tab').forEach(function(tab){
     tab.addEventListener('click',function(){switchView(tab.dataset.view);});
   });
+
+  /* data karyawan */
+  document.getElementById('dataSearch').addEventListener('input', paintDataRows);
+  document.getElementById('dataOutlet').addEventListener('change', paintDataRows);
+  document.getElementById('dataExport').addEventListener('click', exportDataExcel);
 
   /* col switcher */
   ['col1Btn','col2Btn','col3Btn'].forEach(function(id){

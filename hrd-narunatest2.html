@@ -13,7 +13,6 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js"></script>
 
 <script>
 var FIREBASE_CONFIG = {
@@ -756,36 +755,10 @@ select.input,.select{cursor:pointer;}
     <div class="form-group"><label class="label" for="loginPassword">Password</label><input type="password" id="loginPassword" class="input" placeholder="Password" autocomplete="current-password"></div>
     <button class="btn btn-primary" id="loginSubmitBtn" style="width:100%;justify-content:center;padding:11px;font-size:14px;">Masuk</button>
     <div class="auth-link-row" style="margin-top:12px;"><button class="auth-link" id="goForgotBtn">Lupa password?</button></div>
-    <hr class="divider">
-    <div class="auth-link-row">Belum punya akun? <button class="auth-link" id="goRegisterBtn">Daftar sekarang</button></div>
+    <div class="auth-link-row" style="margin-top:12px;font-size:12px;">Masuk dengan email dan password yang sama seperti sebelumnya.</div>
   </div>
 </div>
 
-<!-- REGISTER PAGE -->
-<div id="pageRegister" class="auth-page hidden">
-  <div class="auth-box">
-    <div class="auth-logo">📋</div>
-    <div class="auth-title">Buat akun baru</div>
-    <div class="auth-sub">Daftar untuk mulai memantau kontrak karyawan.</div>
-    <div id="registerError" class="auth-error hidden"></div>
-    <div class="user-count-bar">
-      <span>Slot pengguna: <strong id="userCountText">Loading...</strong></span>
-      <div class="user-count-dots" id="userCountDots">
-        <div class="ucd" id="ucd1"></div><div class="ucd" id="ucd2"></div>
-        <div class="ucd" id="ucd3"></div><div class="ucd" id="ucd4"></div>
-      </div>
-    </div>
-    <div class="form-group"><label class="label" for="registerName">Nama Lengkap</label><input type="text" id="registerName" class="input" placeholder="Nama Anda" autocomplete="name"></div>
-    <div class="form-group"><label class="label" for="registerEmail">Email</label><input type="email" id="registerEmail" class="input" placeholder="email@contoh.com" autocomplete="email"></div>
-    <div class="form-group"><label class="label" for="registerPassword">Password</label><input type="password" id="registerPassword" class="input" placeholder="Min. 6 karakter" autocomplete="new-password"></div>
-    <div class="form-group"><label class="label" for="registerPasswordConfirm">Konfirmasi Password</label><input type="password" id="registerPasswordConfirm" class="input" placeholder="Ulangi password" autocomplete="new-password"></div>
-    <button class="btn btn-primary" id="registerSubmitBtn" style="width:100%;justify-content:center;padding:11px;font-size:14px;">Buat Akun</button>
-    <hr class="divider">
-    <div class="auth-link-row">Sudah punya akun? <button class="auth-link" id="goLoginFromRegisterBtn">Masuk</button></div>
-  </div>
-</div>
-
-<!-- FORGOT PASSWORD PAGE -->
 <div id="pageForgot" class="auth-page hidden">
   <div class="auth-box">
     <div class="auth-logo">🔑</div>
@@ -796,29 +769,11 @@ select.input,.select{cursor:pointer;}
     <div class="form-group"><label class="label" for="forgotEmail">Email Terdaftar</label><input type="email" id="forgotEmail" class="input" placeholder="email@contoh.com" autocomplete="email"></div>
     <button class="btn btn-primary" id="forgotSubmitBtn" style="width:100%;justify-content:center;padding:11px;">Kirim Token</button>
     <hr class="divider">
-    <div class="auth-link-row">Sudah punya token? <button class="auth-link" id="goResetBtn">Reset password</button></div>
     <div class="auth-link-row"><button class="auth-link" id="goLoginFromForgotBtn">← Kembali ke Login</button></div>
   </div>
 </div>
 
 <!-- RESET PASSWORD PAGE -->
-<div id="pageReset" class="auth-page hidden">
-  <div class="auth-box">
-    <div class="auth-logo">🔒</div>
-    <div class="auth-title">Reset password</div>
-    <div class="auth-sub">Masukkan token dari email, lalu buat password baru.</div>
-    <div id="resetError" class="auth-error hidden"></div>
-    <div id="resetSuccess" class="auth-success hidden"></div>
-    <div class="form-group"><label class="label" for="resetToken">Token Reset</label><input type="text" id="resetToken" class="input" placeholder="Paste token dari email" autocomplete="off"></div>
-    <div class="form-group"><label class="label" for="resetPassword">Password Baru</label><input type="password" id="resetPassword" class="input" placeholder="Min. 6 karakter" autocomplete="new-password"></div>
-    <div class="form-group"><label class="label" for="resetPasswordConfirm">Konfirmasi Password Baru</label><input type="password" id="resetPasswordConfirm" class="input" placeholder="Ulangi password" autocomplete="new-password"></div>
-    <button class="btn btn-primary" id="resetSubmitBtn" style="width:100%;justify-content:center;padding:11px;">Simpan Password</button>
-    <hr class="divider">
-    <div class="auth-link-row"><button class="auth-link" id="goLoginFromResetBtn">← Kembali ke Login</button></div>
-  </div>
-</div>
-
-<!-- MAIN APP -->
 <div id="appMain" class="hidden">
   <div class="topbar">
     <div class="brand">
@@ -1392,15 +1347,12 @@ var Backend = (function () {
   return {
     mode: function () { return _mode; },
     init: function () {
-      if (!isFirebaseConfigured()) { _mode = 'idb'; updateSyncBadge('offline'); return openIDB(); }
       _mode = 'firebase'; updateSyncBadge('connecting');
       return loadFirebaseSDKs().then(function () {
-        if (typeof firebase === 'undefined') throw new Error('Firebase SDK gagal dimuat');
         var app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
         _db = firebase.firestore();
-        return _db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
-      }).then(function () { updateSyncBadge('online'); return openIDB().catch(function () {}); })
-      .catch(function (err) { console.warn('Firebase gagal, fallback ke IDB:', err); _mode = 'idb'; _db = null; updateSyncBadge('offline'); return openIDB(); });
+        updateSyncBadge('online');
+      });
     },
     getUser:         function(id)    { return _mode==='firebase'?fsGetUser(id)          :idbGet(STORE_USERS,id); },
     findUserByEmail: function(email) { return _mode==='firebase'?fsFindByEmail(email)    :idbGetByEmail(email); },
@@ -2401,65 +2353,57 @@ async function doLogin(){
   if(!pass){showAuthMsg('loginError','Password wajib diisi.');return;}
   var btn=document.getElementById('loginSubmitBtn'); setBtnLoading(btn,true);
   try{
-    var user=await Backend.findUserByEmail(email);
-    if(!user||!(await verifyPassword(pass,user.password))){showAuthMsg('loginError','Email atau password salah.');return;}
-    state.currentUser=user;
-    var saved=await Backend.loadData(user.id);
-    state.outlets=Array.isArray(saved.outlets)?saved.outlets:[];
-    saveSession(user.id);document.getElementById('loginPassword').value='';
-    renderApp();showPage('appMain');
-  }catch(err){console.error(err);showAuthMsg('loginError','Terjadi kesalahan: '+(err.message||'Coba lagi.'));}
+    await firebase.auth().signInWithEmailAndPassword(email,pass);
+    document.getElementById('loginPassword').value='';
+  }catch(err){
+    console.warn(err);
+    showAuthMsg('loginError',err.code==='auth/too-many-requests'?'Terlalu banyak percobaan. Coba lagi nanti.':err.code==='auth/network-request-failed'?'Tidak ada koneksi.':'Email atau password salah.');
+  }
   finally{setBtnLoading(btn,false);}
 }
 
-/* ============================================================
-   AUTH: LOGOUT
-============================================================ */
-function doLogout(){
-  if(!window.confirm('Anda yakin ingin logout?'))return;
-  clearSession();state.currentUser=null;state.outlets=[];currentSort='end-asc';
-  var np=document.getElementById('notifPanel');if(np)np.classList.add('hidden');
-  hideAuthMsg('loginError');showPage('pageLogin');
+/* Dipanggil setiap status login berubah. */
+async function onAuthChange(akun){
+  if(!akun){state.currentUser=null;state.outlets=[];showPage('pageLogin');return;}
+  try{
+    var token=await akun.getIdTokenResult();
+    if(token.claims.naruna!==true){
+      await firebase.auth().signOut();
+      showAuthMsg('loginError','Akun ini belum diberi akses. Hubungi pemilik.');
+      return;
+    }
+    state.currentUser={id:akun.uid,name:akun.displayName||akun.email,email:akun.email};
+    var saved=await Backend.loadData(akun.uid);
+    state.outlets=Array.isArray(saved.outlets)?saved.outlets:[];
+    renderApp();showPage('appMain');
+  }catch(err){
+    console.error(err);
+    await firebase.auth().signOut();
+    showAuthMsg('loginError','Gagal memuat data: '+(err.message||'coba lagi.'));
+  }
 }
 
-/* ============================================================
-   AUTH: FORGOT / RESET
-============================================================ */
+function doLogout(){
+  if(!window.confirm('Anda yakin ingin logout?'))return;
+  currentSort='end-asc';
+  var np=document.getElementById('notifPanel');if(np)np.classList.add('hidden');
+  hideAuthMsg('loginError');
+  firebase.auth().signOut().then(function(){location.reload();});
+}
+
 async function doForgot(){
   hideAuthMsg('forgotError');hideAuthMsg('forgotSuccess');
   var email=document.getElementById('forgotEmail').value.trim().toLowerCase();
   if(!isValidEmail(email)){showAuthMsg('forgotError','Format email tidak valid.');return;}
   var btn=document.getElementById('forgotSubmitBtn'); setBtnLoading(btn,true);
   try{
-    var user=await Backend.findUserByEmail(email);
-    if(!user){showAuthMsg('forgotSuccess','Jika email terdaftar, token telah dikirim.');return;}
-    var token=generateToken(),expiry=Date.now()+3600000;
-    await Backend.putToken({token:token,userId:user.id,email:email,expiry:expiry});
-    var emailConfigured=(EMAILJS_PUBLIC_KEY!=='YOUR_PUBLIC_KEY');
-    if(emailConfigured){
-      try{emailjs.init(EMAILJS_PUBLIC_KEY);await emailjs.send(EMAILJS_SERVICE_ID,EMAILJS_TEMPLATE_ID,{to_email:email,to_name:user.name,reset_token:token});showAuthMsg('forgotSuccess','Token dikirim ke email.');}
-      catch(ee){showAuthMsg('forgotError','Gagal kirim email. Coba lagi.');await Backend.deleteToken(token);}
-    }else{showAuthMsg('forgotSuccess','[DEV] Token: '+token);}
-  }catch(err){console.error(err);showAuthMsg('forgotError','Terjadi kesalahan. Coba lagi.');}
-  finally{setBtnLoading(btn,false);}
-}
-async function doReset(){
-  hideAuthMsg('resetError');hideAuthMsg('resetSuccess');
-  var token=document.getElementById('resetToken').value.trim();
-  var newP=document.getElementById('resetPassword').value;
-  var conf=document.getElementById('resetPasswordConfirm').value;
-  if(!token){showAuthMsg('resetError','Token wajib diisi.');return;}
-  if(newP.length<6){showAuthMsg('resetError','Password minimal 6 karakter.');return;}
-  if(newP!==conf){showAuthMsg('resetError','Konfirmasi tidak cocok.');return;}
-  var btn=document.getElementById('resetSubmitBtn'); setBtnLoading(btn,true);
-  try{
-    var to=await Backend.getToken(token); if(!to){showAuthMsg('resetError','Token tidak valid.');return;}
-    if(Date.now()>to.expiry){await Backend.deleteToken(token);showAuthMsg('resetError','Token kadaluarsa.');return;}
-    var user=await Backend.findUserByEmail(to.email); if(!user){showAuthMsg('resetError','Akun tidak ditemukan.');return;}
-    user.password=await hashPassword(newP);await Backend.putUser(user);await Backend.deleteToken(token);
-    showAuthMsg('resetSuccess','Password diubah. Silakan login.');
-    ['resetToken','resetPassword','resetPasswordConfirm'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
-  }catch(err){console.error(err);showAuthMsg('resetError','Terjadi kesalahan. Coba lagi.');}
+    await firebase.auth().sendPasswordResetEmail(email);
+    showAuthMsg('forgotSuccess','Jika email terdaftar, link buat password sudah dikirim. Cek juga folder spam.');
+  }catch(err){
+    console.warn(err);
+    if(err.code==='auth/user-not-found')showAuthMsg('forgotSuccess','Jika email terdaftar, link buat password sudah dikirim. Cek juga folder spam.');
+    else showAuthMsg('forgotError','Gagal mengirim email. Coba lagi.');
+  }
   finally{setBtnLoading(btn,false);}
 }
 
@@ -2470,17 +2414,10 @@ function wireAuthButtons(){
   document.getElementById('loginSubmitBtn').onclick=doLogin;
   document.getElementById('loginEmail').onkeydown=function(e){if(e.key==='Enter')doLogin();};
   document.getElementById('loginPassword').onkeydown=function(e){if(e.key==='Enter')doLogin();};
-  document.getElementById('goRegisterBtn').onclick=function(){hideAuthMsg('loginError');showPage('pageRegister');};
   document.getElementById('goForgotBtn').onclick=function(){hideAuthMsg('loginError');showPage('pageForgot');};
-  document.getElementById('registerSubmitBtn').onclick=doRegister;
-  document.getElementById('registerPasswordConfirm').onkeydown=function(e){if(e.key==='Enter')doRegister();};
-  document.getElementById('goLoginFromRegisterBtn').onclick=function(){hideAuthMsg('registerError');showPage('pageLogin');};
   document.getElementById('forgotSubmitBtn').onclick=doForgot;
   document.getElementById('forgotEmail').onkeydown=function(e){if(e.key==='Enter')doForgot();};
-  document.getElementById('goResetBtn').onclick=function(){hideAuthMsg('forgotError');hideAuthMsg('forgotSuccess');showPage('pageReset');};
   document.getElementById('goLoginFromForgotBtn').onclick=function(){hideAuthMsg('forgotError');hideAuthMsg('forgotSuccess');showPage('pageLogin');};
-  document.getElementById('resetSubmitBtn').onclick=doReset;
-  document.getElementById('goLoginFromResetBtn').onclick=function(){hideAuthMsg('resetError');hideAuthMsg('resetSuccess');showPage('pageLogin');};
   document.getElementById('logoutBtn').onclick=doLogout;
 }
 
@@ -3700,22 +3637,11 @@ function wireAppButtons(){
 async function init(){
   loadPrefs();applyTheme(prefs.theme);applyCols(prefs.cols);
   wireAuthButtons();wireAppButtons();
+  clearSession(); /* sesi cara lama tidak dipakai lagi */
   try{
     await Backend.init();
-  }catch(e){console.error('Backend init error:',e);}
-  var session=getSession();
-  if(session&&session.userId){
-    try{
-      var user=await Backend.getUser(session.userId);
-      if(user){
-        state.currentUser=user;
-        var data=await Backend.loadData(user.id);
-        state.outlets=Array.isArray(data.outlets)?data.outlets:[];
-        renderApp();showPage('appMain');return;
-      }
-    }catch(e){console.warn('Session restore gagal:',e);clearSession();}
-  }
-  showPage('pageLogin');
+    firebase.auth().onAuthStateChanged(onAuthChange);
+  }catch(e){console.error(e);showPage('pageLogin');showAuthMsg('loginError','Gagal terhubung. Cek internet lalu muat ulang.');}
 }
 
 init();

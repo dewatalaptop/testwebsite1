@@ -303,6 +303,15 @@ select.input,.select{cursor:pointer;}
 .wrapper{max-width:1920px;margin:auto;padding:24px 28px 56px;position:relative;z-index:1;}
 .view{display:none;}
 .view.active{display:block;}
+.data-mode{display:inline-flex;gap:3px;background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:3px;margin-bottom:10px;}
+.data-mode button{border:none;background:none;border-radius:7px;padding:7px 14px;font-size:12.5px;font-weight:600;color:var(--text3);cursor:pointer;}
+.data-mode button.active{background:var(--bg3);color:var(--ink);box-shadow:var(--shadow-sm);}
+.data-act{border:1px solid var(--border);background:var(--surface2);color:var(--text2);border-radius:7px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;}
+.data-act:hover{border-color:var(--red);color:var(--red);}
+@media(min-width:701px){.data-aksi{position:sticky;right:0;background:var(--bg3);border-left:1px solid var(--border);}}
+.data-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.data-form .wide{grid-column:1/-1;}
+@media(max-width:560px){.data-form{grid-template-columns:1fr;}}
 .data-toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
 .data-toolbar .input{flex:1;min-width:220px;width:auto;}
 .data-toolbar .select{width:auto;min-width:180px;}
@@ -939,9 +948,14 @@ select.input,.select{cursor:pointer;}
 
     <!-- DATA KARYAWAN VIEW -->
     <div id="viewData" class="view">
+      <div class="data-mode" role="group" aria-label="Pilih daftar">
+        <button type="button" id="dataModeAktif" class="active">Karyawan Aktif</button>
+        <button type="button" id="dataModeKeluar">Karyawan Keluar</button>
+      </div>
       <div class="data-toolbar">
         <input type="search" class="input" id="dataSearch" placeholder="Cari nama, No ID, NIK, atau rekening..." aria-label="Cari karyawan">
         <select class="select" id="dataOutlet" aria-label="Pilih outlet"></select>
+        <button class="btn btn-primary" id="dataAdd">＋ Tambah Karyawan</button>
         <button class="btn btn-primary" id="dataExport">⬇ Download Excel</button>
         <button class="btn btn-primary" id="dataImport">⬆ Import Excel</button>
         <input type="file" id="dataImportInput" accept=".xlsx,.xls,.csv" class="hidden">
@@ -1617,14 +1631,178 @@ var _profileCtx = { outletId: null, employeeId: null };
 var _profileFrom = 'viewOutlets';
 
 /* ============================================================
+   FORM ISIAN (urutan sesuai format admin)
+============================================================ */
+function applyValues(e, v) {
+  var p = e.profileData || {}, changed = [];
+  function label(k) { return DATA_FIELDS.find(function(f){ return f[0] === k; })[1]; }
+  Object.keys(PROFILE_KEYS).forEach(function(k){
+    if (v[k] !== undefined && v[k] !== String(p[PROFILE_KEYS[k]] || '')) { p[PROFILE_KEYS[k]] = v[k]; changed.push(label(k)); }
+  });
+  if (v.tglLahir !== undefined && v.tglLahir !== String(p.tglLahir || '')) { p.tglLahir = v.tglLahir; changed.push(label('tglLahir')); }
+  if (v.masuk !== undefined && v.masuk !== isoMasuk(p)) {
+    var x = v.masuk ? v.masuk.split('-') : ['','',''];
+    p.tglMasukThn = x[0]; p.tglMasukBln = x[1]; p.tglMasukTgl = x[2]; changed.push(label('masuk'));
+  }
+  [['nama','name'],['jenKel','gender'],['phone','phone'],['foto','ktpUrl']].forEach(function(m){
+    if (v[m[0]] !== undefined && v[m[0]] !== String(e[m[1]] || '')) { e[m[1]] = v[m[0]]; changed.push(label(m[0])); }
+  });
+  if (v.habis !== undefined && v.habis !== String(e.contractEnd || '')) {
+    if (e.contractEnd) {
+      if (!e.contractHistory) e.contractHistory = [];
+      e.contractHistory.push({ id: uid(), updatedAt: new Date().toISOString(), oldEnd: e.contractEnd, newEnd: v.habis, duration: 0, unit: '', note: 'Data Karyawan' });
+    }
+    e.contractEnd = v.habis; changed.push(label('habis'));
+  }
+  if (changed.length) { p.updatedAt = new Date().toISOString(); e.profileData = p; }
+  return changed;
+}
+
+function newEmployee(name) {
+  return { id: uid(), name: name, phone: '', salary: 0, contractStart: '', contractEnd: '', gender: '', ktpUrl: '', contractHistory: [], mutationHistory: [], profileData: {} };
+}
+
+function openInputForm(outletId, employeeId) {
+  if (!state.outlets.length) { showToast('Buat outlet dulu di tab Outlet.', 'error'); return; }
+  var outlet = state.outlets.find(function(o){ return o.id === outletId; });
+  var emp = outlet && (outlet.employees || []).find(function(e){ return e.id === employeeId; });
+  var now = emp ? empValues(outlet, emp) : {};
+  var els = {};
+  openModal(emp ? 'Isi Data Karyawan' : 'Tambah Karyawan', function(c){
+    var grid = document.createElement('div'); grid.className = 'data-form';
+    DATA_FIELDS.forEach(function(f){
+      var k = f[0], el;
+      var choices = k === 'outlet' ? state.outlets.map(function(o){ return [o.id, o.name]; })
+        : k === 'jenKel' ? [['','-'],['L','Laki-laki'],['P','Perempuan']] : null;
+      if (choices) {
+        el = document.createElement('select'); el.className = 'select';
+        choices.forEach(function(x){ el.add(new Option(x[1], x[0])); });
+        el.value = k === 'outlet' ? (outlet ? outlet.id : document.getElementById('dataOutlet').value || state.outlets[0].id) : (now[k] || '');
+        if (k === 'outlet' && emp) { el.disabled = true; el.title = 'Pindah outlet lewat menu Mutasi Outlet'; }
+      } else {
+        el = document.createElement(k === 'alamat' ? 'textarea' : 'input'); el.className = 'input';
+        if (k !== 'alamat') el.type = k === 'masuk' || k === 'habis' || k === 'tglLahir' ? 'date' : k === 'foto' ? 'url' : 'text';
+        if (k === 'foto') el.placeholder = 'Link foto KTP (https://...)';
+        el.value = now[k] || '';
+      }
+      el.id = 'in_' + k; el.style.width = '100%';
+      var g = document.createElement('div'); g.className = 'form-group' + (k === 'foto' || k === 'alamat' ? ' wide' : '');
+      var l = document.createElement('label'); l.className = 'label'; l.textContent = f[1]; l.htmlFor = el.id;
+      g.appendChild(l); g.appendChild(el); grid.appendChild(g); els[k] = el;
+    });
+    c.appendChild(grid);
+  }, async function(){
+    var v = {};
+    DATA_FIELDS.forEach(function(f){
+      var k = f[0]; if (k === 'outlet') return;
+      var val = safeText(els[k].value, k === 'alamat' || k === 'foto' ? 500 : 100);
+      /* hanya isian yang benar-benar diubah, supaya data lama tidak tersentuh */
+      if (val !== String(now[k] || '')) v[k] = val;
+    });
+    if (!emp && !v.nama) { showToast('NAMA wajib diisi.', 'error'); return false; }
+    if (emp && v.nama === '') { showToast('NAMA wajib diisi.', 'error'); return false; }
+    if (v.foto && !isValidUrl(v.foto)) { showToast('Link foto KTP harus diawali https://', 'error'); return false; }
+    var outlets = JSON.parse(JSON.stringify(state.outlets));
+    var o = outlets.find(function(x){ return x.id === (emp ? outlet.id : els.outlet.value); });
+    if (!o.employees) o.employees = [];
+    var target = emp ? o.employees.find(function(x){ return x.id === emp.id; }) : newEmployee(v.nama);
+    if (!emp) o.employees.push(target);
+    applyValues(target, v);
+    try { await Backend.saveData(state.currentUser.id, { outlets: outlets }); }
+    catch (err) { console.error(err); showToast('Gagal menyimpan.', 'error'); return false; }
+    state.outlets = outlets;
+    closeModal(); renderDataView(); requestAnimationFrame(render);
+    showToast('Data ' + target.name + ' disimpan.', 'success');
+    return true;
+  });
+}
+
+/* ============================================================
+   KARYAWAN KELUAR
+   Disimpan di outlet.keluar (terpisah dari outlet.employees) supaya tidak ikut hitungan kontrak.
+============================================================ */
+function openKeluarModal(outletId, employeeId) {
+  var outlet = state.outlets.find(function(o){ return o.id === outletId; });
+  var emp = outlet && (outlet.employees || []).find(function(e){ return e.id === employeeId; });
+  if (!emp) return;
+  var tgl, alasan;
+  openModal('Karyawan Keluar', function(c){
+    function field(label, el) {
+      var g = document.createElement('div'); g.className = 'form-group'; g.style.marginBottom = '12px';
+      var l = document.createElement('label'); l.className = 'label'; l.textContent = label; l.htmlFor = el.id;
+      el.className = 'input'; g.appendChild(l); g.appendChild(el); c.appendChild(g);
+    }
+    var p = document.createElement('p'); p.style.marginBottom = '12px'; p.textContent = emp.name + ' \u2014 ' + outlet.name; c.appendChild(p);
+    tgl = document.createElement('input'); tgl.type = 'date'; tgl.id = 'keluarTgl'; tgl.value = todayISO();
+    alasan = document.createElement('textarea'); alasan.id = 'keluarAlasan'; alasan.rows = 3; alasan.maxLength = 300; alasan.placeholder = 'Contoh: resign, habis kontrak, pindah kerja';
+    field('Tanggal Keluar', tgl); field('Alasan (reason)', alasan);
+  }, async function(){
+    var t = tgl.value, a = safeText(alasan.value, 300);
+    if (!t) { showToast('Isi tanggal keluar.', 'error'); return false; }
+    if (!a) { showToast('Isi alasan keluar.', 'error'); return false; }
+    var i = outlet.employees.indexOf(emp);
+    if (i === -1) { closeModal(); return true; }
+    if (!outlet.keluar) outlet.keluar = [];
+    outlet.employees.splice(i, 1);
+    emp.tglKeluar = t; emp.alasanKeluar = a;
+    outlet.keluar.push(emp);
+    try {
+      await Backend.saveData(state.currentUser.id, { outlets: state.outlets });
+    } catch (err) {
+      console.error(err);
+      outlet.keluar.pop(); delete emp.tglKeluar; delete emp.alasanKeluar; outlet.employees.splice(i, 0, emp);
+      showToast('Gagal menyimpan.', 'error'); return false;
+    }
+    closeModal(); refreshAfterKeluar();
+    showToast(emp.name + ' dicatat sebagai karyawan keluar.', 'success', 5000);
+    return true;
+  });
+}
+
+async function doBatalKeluar(outletId, employeeId) {
+  var outlet = state.outlets.find(function(o){ return o.id === outletId; });
+  var i = outlet ? (outlet.keluar || []).findIndex(function(e){ return e.id === employeeId; }) : -1;
+  if (i === -1) return;
+  var emp = outlet.keluar[i];
+  if (!window.confirm('Kembalikan "' + emp.name + '" ke karyawan aktif?')) return;
+  var tgl = emp.tglKeluar, alasan = emp.alasanKeluar;
+  outlet.keluar.splice(i, 1); delete emp.tglKeluar; delete emp.alasanKeluar;
+  if (!outlet.employees) outlet.employees = [];
+  outlet.employees.push(emp);
+  try {
+    await Backend.saveData(state.currentUser.id, { outlets: state.outlets });
+    showToast(emp.name + ' kembali aktif.', 'success');
+  } catch (err) {
+    console.error(err);
+    outlet.employees.pop(); emp.tglKeluar = tgl; emp.alasanKeluar = alasan; outlet.keluar.splice(i, 0, emp);
+    showToast('Gagal menyimpan.', 'error');
+  }
+  refreshAfterKeluar();
+}
+
+function refreshAfterKeluar() {
+  renderDataView();
+  requestAnimationFrame(render);
+}
+
+function setDataMode(mode) {
+  _dataMode = mode;
+  document.getElementById('dataModeAktif').classList.toggle('active', mode === 'aktif');
+  document.getElementById('dataModeKeluar').classList.toggle('active', mode === 'keluar');
+  renderDataView();
+}
+
+/* ============================================================
    DATA KARYAWAN: IMPORT EXCEL
    Hanya melengkapi karyawan yang sudah ada; sel kosong tidak menghapus data lama.
 ============================================================ */
 var DATA_HEADERS = {
-  outlet: ['outlet'], noId: ['noid','nomorid','nomorpekerja','idkaryawan'], nama: ['nama','namakaryawan'],
-  masuk: ['tanggalmasuk','tglmasuk'], habis: ['tglhabiskontrak','tanggalhabiskontrak','habiskontrak','akhirkontrak'],
-  statusPkp: ['statuspkp'], nik: ['nik','noktp'], namaBank: ['namabank','bank'],
-  noRek: ['norek','norekening','nomorrekening'], atasNamaRek: ['atasnamarek','atasnamarekening','atasnamanorek','atasnama']
+  foto: ['fotoktp','linkktp','ktp'], outlet: ['outlet'], noId: ['nip','noid','nomorid','nomorpekerja','idkaryawan'], nama: ['nama','namakaryawan'],
+  jenKel: ['jenkel','jeniskelamin','jk'], masuk: ['tglmasuk','tanggalmasuk'], habis: ['habiskontrak','tglhabiskontrak','tanggalhabiskontrak','akhirkontrak'],
+  bagian: ['bagian','divisi','jabatan'], phone: ['phone','nohp','hp','telepon','notelp'], statusPkp: ['statuspkp'], nik: ['nik','noktp'],
+  tempatLahir: ['tempatlahir'], tglLahir: ['tanggallahir','tgllahir'], pendidikan: ['pendidikan'], namaPendidikan: ['namapendidikan'],
+  alamat: ['alamat'], agama: ['agama'], namaAyah: ['ayahkandung','namaayah'], namaIbu: ['ibukandung','namaibu'], namaBank: ['namabank','bank'],
+  noRek: ['nomorrekening','norek','norekening'], atasNamaRek: ['namarekening','atasnamarek','atasnamarekening','atasnama']
 };
 function headerKey(v) {
   var k = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1663,54 +1841,61 @@ function findEmployee(outlets, row) {
   return hit.length === 1 ? hit[0] : null;
 }
 
+/* Ubah isi sel menjadi nilai tersimpan; sel yang meragukan dilewati dan dicatat. */
+function rowValues(row, who, warns) {
+  var v = {};
+  DATA_FIELDS.forEach(function(f){
+    var k = f[0], raw = row[k];
+    if (k === 'outlet' || raw === undefined) return;
+    if (k === 'masuk' || k === 'habis' || k === 'tglLahir') {
+      var d = parseExcelDate(raw);
+      if (d) v[k] = d; else warns.push(who + ': ' + f[1] + ' tidak terbaca (pakai hari/bulan/tahun).');
+    } else if (k === 'jenKel') {
+      var g = parseGenderFromExcel(raw);
+      if (g) v[k] = g; else warns.push(who + ': JEN KEL diisi L atau P.');
+    } else if (k === 'nik' && typeof raw === 'number' && raw >= 1e15) {
+      /* Excel hanya menyimpan 15 digit: NIK 16 digit dalam sel angka sudah rusak */
+      warns.push(who + ': NIK tersimpan sebagai angka di Excel, dilewati. Ubah kolom NIK menjadi Text.');
+    } else if (k === 'noRek' && typeof raw === 'number') {
+      if (raw >= 1e15) warns.push(who + ': NOMOR REKENING terlalu panjang untuk sel angka, dilewati. Ubah kolom menjadi Text.');
+      else { v[k] = String(raw); warns.push(who + ': NOMOR REKENING berupa angka, cek apakah ada angka 0 di depan yang hilang.'); }
+    } else if (k === 'phone' && typeof raw === 'number') {
+      v[k] = (String(raw).charAt(0) === '8' ? '0' : '') + raw;
+    } else if (k === 'foto') {
+      if (isValidUrl(raw)) v[k] = String(raw).trim(); else warns.push(who + ': FOTO KTP harus berupa link https://');
+    } else {
+      var t = safeText(raw, k === 'alamat' ? 500 : 100);
+      if (t) v[k] = t;
+    }
+  });
+  return v;
+}
+
 /* Menerapkan baris ke salinan data; mengembalikan salinan + ringkasan. */
 function planDataImport(rows) {
   var outlets = JSON.parse(JSON.stringify(state.outlets));
-  var changed = [], notFound = [], warns = [], same = 0;
+  var changed = [], added = [], notFound = [], warns = [], same = 0;
   rows.forEach(function(row){
     var who = String(row.nama).trim() + (row.outlet ? ' (' + String(row.outlet).trim() + ')' : '');
     var e = findEmployee(outlets, row);
-    if (!e) { notFound.push('Baris ' + row.baris + ': ' + who); return; }
-    var p = e.profileData || {}, fields = [];
-    function set(key, val, label) { if (val && val !== String(p[key] || '')) { p[key] = val; fields.push(label); } }
-    set('nomorPekerja', safeText(row.noId, 40), 'No ID');
-    set('statusPkp', safeText(row.statusPkp, 40), 'Status PKP');
-    set('namaBank', safeText(row.namaBank, 60), 'Nama Bank');
-    set('atasNamaRek', safeText(row.atasNamaRek, 100), 'Atas Nama');
-    // Excel hanya menyimpan 15 digit: NIK 16 digit dalam sel angka sudah rusak, jadi tidak dipakai.
-    if (typeof row.nik === 'number' && row.nik >= 1e15) warns.push(who + ': NIK tersimpan sebagai angka di Excel, dilewati. Ubah kolom NIK menjadi Text.');
-    else set('nik', safeText(row.nik, 30), 'NIK');
-    if (typeof row.noRek === 'number') {
-      if (row.noRek >= 1e15) warns.push(who + ': No Rek terlalu panjang untuk sel angka, dilewati. Ubah kolom menjadi Text.');
-      else {
-        warns.push(who + ': No Rek berupa angka, cek apakah ada angka 0 di depan yang hilang.');
-        set('noRek', String(row.noRek), 'No Rek');
-      }
-    } else set('noRek', safeText(row.noRek, 30), 'No Rek');
-    if (row.masuk) {
-      var m = parseExcelDate(row.masuk);
-      if (!m) warns.push(who + ': Tanggal Masuk tidak terbaca (pakai hari/bulan/tahun).');
-      else {
-        var x = m.split('-');
-        var lama = p.tglMasukThn ? [p.tglMasukThn, String(p.tglMasukBln || '').padStart(2,'0'), String(p.tglMasukTgl || '').padStart(2,'0')].join('-') : '';
-        if (lama !== m) { p.tglMasukThn = x[0]; p.tglMasukBln = x[1]; p.tglMasukTgl = x[2]; fields.push('Tanggal Masuk'); }
-      }
+    var isNew = false;
+    if (!e) {
+      /* karyawan baru hanya bila outletnya ada dan namanya belum ada di daftar aktif maupun keluar */
+      var o = row.outlet && outlets.find(function(x){ return normalizeText(x.name) === normalizeText(row.outlet); });
+      var dup = o && (o.employees || []).concat(o.keluar || []).some(function(x){ return normalizeText(x.name) === normalizeText(row.nama); });
+      if (!o || dup) { notFound.push('Baris ' + row.baris + ': ' + who + (!o ? ' \u2014 outlet tidak ada' : ' \u2014 nama ganda atau sudah keluar')); return; }
+      e = newEmployee(safeText(row.nama, 100));
+      if (!o.employees) o.employees = [];
+      o.employees.push(e); isNew = true;
     }
-    if (row.habis) {
-      var end = parseExcelDate(row.habis);
-      if (!end) warns.push(who + ': Tgl Habis Kontrak tidak terbaca (pakai hari/bulan/tahun).');
-      else if (end !== e.contractEnd) {
-        if (!e.contractHistory) e.contractHistory = [];
-        e.contractHistory.push({ id: uid(), updatedAt: new Date().toISOString(), oldEnd: e.contractEnd || '', newEnd: end, duration: 0, unit: '', note: 'Import Data Karyawan' });
-        e.contractEnd = end; fields.push('Habis Kontrak');
-      }
-    }
-    if (!fields.length) { same++; return; }
-    p.updatedAt = new Date().toISOString();
-    e.profileData = p;
-    changed.push(who + ' \u2014 ' + fields.join(', '));
+    var v = rowValues(row, who, warns);
+    delete v.nama; /* nama dipakai untuk mencocokkan, tidak diubah lewat import */
+    var fields = applyValues(e, v);
+    if (isNew) added.push(who);
+    else if (fields.length) changed.push(who + ' \u2014 ' + fields.join(', '));
+    else same++;
   });
-  return { outlets: outlets, changed: changed, notFound: notFound, warns: warns, same: same };
+  return { outlets: outlets, changed: changed, added: added, notFound: notFound, warns: warns, same: same };
 }
 
 function importDataExcel(file) {
@@ -1736,19 +1921,21 @@ function showDataImportPreview(plan) {
       c.appendChild(h); c.appendChild(box);
     }
     var info = document.createElement('p'); info.className = 'data-count';
-    info.textContent = plan.changed.length + ' karyawan akan diperbarui, ' + plan.same + ' tidak berubah, ' + plan.notFound.length + ' tidak ditemukan. Sel kosong tidak menghapus data lama.';
+    info.textContent = plan.added.length + ' karyawan baru, ' + plan.changed.length + ' akan diperbarui, ' + plan.same + ' tidak berubah, ' + plan.notFound.length + ' tidak ditemukan. Sel kosong tidak menghapus data lama.';
     c.appendChild(info);
+    block('Karyawan baru', plan.added);
     block('Diperbarui', plan.changed);
     block('Tidak ditemukan, dilewati', plan.notFound);
     block('Perlu dicek', plan.warns);
   }, async function(){
-    if (!plan.changed.length) { closeModal(); return true; }
+    var total = plan.changed.length + plan.added.length;
+    if (!total) { closeModal(); return true; }
     var before = state.outlets;
     try {
       await Backend.saveData(state.currentUser.id, { outlets: plan.outlets });
       state.outlets = plan.outlets;
       closeModal(); renderDataView(); requestAnimationFrame(render);
-      showToast(plan.changed.length + ' karyawan diperbarui.', 'success', 5000);
+      showToast(total + ' karyawan disimpan.', 'success', 5000);
       return true;
     } catch (err) { console.error(err); state.outlets = before; showToast('Gagal menyimpan import.', 'error'); return false; }
   });
@@ -1757,24 +1944,55 @@ function showDataImportPreview(plan) {
 /* ============================================================
    DATA KARYAWAN (tabel)
 ============================================================ */
-var DATA_COLS = ['Outlet','No ID','Nama','Tanggal Masuk','Tgl Habis Kontrak','Status PKP','NIK','Nama Bank','No Rek','Atas Nama Rek'];
+/* Satu daftar isian, urutannya mengikuti format admin: dipakai tabel, form, Excel, dan import. */
+var DATA_FIELDS = [
+  ['foto','FOTO KTP'], ['outlet','OUTLET'], ['noId','NIP'], ['nama','NAMA'], ['jenKel','JEN KEL'], ['masuk','TGL MASUK'], ['habis','HABIS KONTRAK'],
+  ['bagian','BAGIAN'], ['phone','PHONE'], ['statusPkp','STATUS PKP'], ['nik','NIK'], ['tempatLahir','TEMPAT LAHIR'], ['tglLahir','TANGGAL LAHIR'],
+  ['pendidikan','PENDIDIKAN'], ['namaPendidikan','NAMA PENDIDIKAN'], ['alamat','ALAMAT'], ['agama','AGAMA'], ['namaAyah','AYAH KANDUNG'],
+  ['namaIbu','IBU KANDUNG'], ['namaBank','NAMA BANK'], ['noRek','NOMOR REKENING'], ['atasNamaRek','NAMA REKENING']
+];
+var DATA_COLS = ['NO'].concat(DATA_FIELDS.map(function(f){ return f[1]; }));
+/* Isian yang disimpan di profileData dengan nama yang sama. */
+var PROFILE_KEYS = { noId:'nomorPekerja', bagian:'bagian', statusPkp:'statusPkp', nik:'nik', tempatLahir:'tempatLahir', pendidikan:'pendidikan',
+  namaPendidikan:'namaPendidikan', alamat:'alamat', agama:'agama', namaAyah:'namaAyah', namaIbu:'namaIbu', namaBank:'namaBank', noRek:'noRek', atasNamaRek:'atasNamaRek' };
+var _dataMode = 'aktif';
+function dataCols() { return _dataMode === 'keluar' ? DATA_COLS.concat(['TANGGAL KELUAR','ALASAN']) : DATA_COLS; }
+
+function isoMasuk(p) {
+  return p.tglMasukThn ? [p.tglMasukThn, String(p.tglMasukBln || '').padStart(2,'0'), String(p.tglMasukTgl || '').padStart(2,'0')].join('-') : '';
+}
+function tglIndo(iso) { return iso ? String(iso).split('-').reverse().join('/') : ''; }
+
+/* Nilai tersimpan seorang karyawan, tanggal dalam bentuk yyyy-mm-dd. */
+function empValues(o, e) {
+  var p = e.profileData || {};
+  var v = { foto: e.ktpUrl || '', outlet: o.name, nama: e.name, jenKel: e.gender || '', masuk: isoMasuk(p), habis: e.contractEnd || '', phone: e.phone || '', tglLahir: p.tglLahir || '' };
+  Object.keys(PROFILE_KEYS).forEach(function(k){ v[k] = String(p[PROFILE_KEYS[k]] || ''); });
+  /* data lama: pendidikan diambil dari jenjang tertinggi di halaman profil */
+  if (!v.pendidikan) {
+    var lv = [['sarjana','Sarjana'],['diploma','Diploma'],['sma','SMA'],['smp','SMP'],['sd','SD']].find(function(x){ return p[x[0]+'Nama']; });
+    if (lv) { v.pendidikan = lv[1]; if (!v.namaPendidikan) v.namaPendidikan = p[lv[0]+'Nama']; }
+  }
+  return v;
+}
 
 function dataRows() {
   var sel = document.getElementById('dataOutlet').value;
   var q = document.getElementById('dataSearch').value.trim().toLowerCase();
-  var out = [];
+  var list = [];
   state.outlets.forEach(function(o){
     if (sel && o.id !== sel) return;
-    (o.employees || []).forEach(function(e){
-      var p = e.profileData || {};
-      var masuk = p.tglMasukThn ? [p.tglMasukTgl, p.tglMasukBln, p.tglMasukThn].filter(Boolean).map(function(x){ return String(x).padStart(2,'0'); }).join('/') : '';
-      var habis = e.contractEnd ? formatDate(e.contractEnd) : '';
-      var cells = [o.name, p.nomorPekerja, e.name, masuk, habis, p.statusPkp, p.nik, p.namaBank, p.noRek, p.atasNamaRek].map(function(v){ return String(v || ''); });
-      if (!q || cells.join(' ').toLowerCase().indexOf(q) !== -1) out.push({ outletId: o.id, empId: e.id, cells: cells });
+    ((_dataMode === 'keluar' ? o.keluar : o.employees) || []).forEach(function(e){
+      var v = empValues(o, e);
+      v.masuk = tglIndo(v.masuk); v.habis = tglIndo(v.habis); v.tglLahir = tglIndo(v.tglLahir);
+      var cells = DATA_FIELDS.map(function(f){ return String(v[f[0]] || ''); });
+      if (_dataMode === 'keluar') cells.push(tglIndo(e.tglKeluar), String(e.alasanKeluar || ''));
+      if (!q || cells.join(' ').toLowerCase().indexOf(q) !== -1) list.push({ outletId: o.id, empId: e.id, cells: cells, sort: o.name + '\u0000' + e.name });
     });
   });
-  out.sort(function(a,b){ return a.cells[0].localeCompare(b.cells[0]) || a.cells[2].localeCompare(b.cells[2]); });
-  return out;
+  list.sort(function(a,b){ return a.sort.localeCompare(b.sort); });
+  list.forEach(function(r, i){ r.cells.unshift(String(i + 1)); });
+  return list;
 }
 
 function renderDataView() {
@@ -1787,7 +2005,9 @@ function renderDataView() {
   var head = document.getElementById('dataHead');
   head.innerHTML = '';
   var tr = head.insertRow();
-  DATA_COLS.forEach(function(c){ var th = document.createElement('th'); th.textContent = c; tr.appendChild(th); });
+  document.getElementById('dataImport').classList.toggle('hidden', _dataMode === 'keluar');
+  document.getElementById('dataAdd').classList.toggle('hidden', _dataMode === 'keluar');
+  dataCols().concat(['Aksi']).forEach(function(c){ var th = document.createElement('th'); th.textContent = c; tr.appendChild(th); });
   paintDataRows();
 }
 
@@ -1799,27 +2019,41 @@ function paintDataRows() {
     var tr = body.insertRow();
     r.cells.forEach(function(v, i){
       var td = tr.insertCell();
-      if (i === 2) {
+      if (i === 1 && isValidUrl(v)) {
+        var k = document.createElement('button'); k.type = 'button'; k.className = 'data-act'; k.textContent = 'Lihat';
+        k.addEventListener('click', function(){ openKtpUrl(v); }); td.appendChild(k);
+      } else if (i === 4 && _dataMode === 'aktif') {
         var a = document.createElement('span');
         a.className = 'emp-name-link'; a.textContent = v;
         a.addEventListener('click', function(){ openProfile(r.outletId, r.empId); });
         td.appendChild(a);
       } else td.textContent = v || '-';
     });
+    var aksi = tr.insertCell(); aksi.className = 'data-aksi';
+    if (_dataMode === 'aktif') {
+      var isi = document.createElement('button'); isi.type = 'button'; isi.className = 'data-act'; isi.textContent = 'Isi Data';
+      isi.addEventListener('click', function(){ openInputForm(r.outletId, r.empId); });
+      aksi.appendChild(isi); aksi.appendChild(document.createTextNode(' '));
+    }
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'data-act';
+    btn.textContent = _dataMode === 'keluar' ? 'Batalkan' : 'Keluarkan';
+    btn.addEventListener('click', function(){ (_dataMode === 'keluar' ? doBatalKeluar : openKeluarModal)(r.outletId, r.empId); });
+    aksi.appendChild(btn);
   });
-  if (!rows.length) { var td = body.insertRow().insertCell(); td.colSpan = DATA_COLS.length; td.textContent = 'Tidak ada karyawan yang cocok.'; }
-  document.getElementById('dataCount').textContent = rows.length + ' karyawan. Klik nama untuk melengkapi data, atau Download Excel, isi, lalu Import Excel.';
+  if (!rows.length) { var td = body.insertRow().insertCell(); td.colSpan = dataCols().length + 1; td.textContent = _dataMode === 'keluar' && !document.getElementById('dataSearch').value ? 'Belum ada karyawan keluar.' : 'Tidak ada karyawan yang cocok.'; }
+  document.getElementById('dataCount').textContent = rows.length + (_dataMode === 'keluar' ? ' karyawan keluar.' : ' karyawan. Klik Isi Data untuk melengkapi, atau Download Excel, isi, lalu Import Excel.');
 }
 
 function exportDataExcel() {
   if (typeof XLSX === 'undefined') { showToast('Pustaka Excel belum termuat.', 'error'); return; }
   var rows = dataRows();
   if (!rows.length) { showToast('Tidak ada data untuk diunduh.', 'error'); return; }
-  var ws = XLSX.utils.aoa_to_sheet([DATA_COLS].concat(rows.map(function(r){ return r.cells; })));
-  ws['!cols'] = [18,10,28,15,18,12,20,14,20,28].map(function(w){ return { wch: w }; });
+  var ws = XLSX.utils.aoa_to_sheet([dataCols()].concat(rows.map(function(r){ return r.cells; })));
+  ws['!cols'] = dataCols().map(function(c){ return { wch: c === 'NO' ? 5 : c === 'ALAMAT' || c === 'ALASAN' || c === 'FOTO KTP' ? 40 : 18 }; });
   var wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Data Karyawan');
-  XLSX.writeFile(wb, 'data-karyawan-' + todayISO() + '.xlsx');
+  XLSX.utils.book_append_sheet(wb, ws, _dataMode === 'keluar' ? 'Karyawan Keluar' : 'Data Karyawan');
+  XLSX.writeFile(wb, (_dataMode === 'keluar' ? 'karyawan-keluar-' : 'data-karyawan-') + todayISO() + '.xlsx');
 }
 
 function openProfile(outletId, employeeId) {
@@ -2112,7 +2346,7 @@ async function doSaveProfile(outletId, employeeId, btn) {
     updatedAt:    new Date().toISOString()
   };
 
-  emp.profileData = profileData;
+  emp.profileData = Object.assign({}, emp.profileData, profileData);
   if (ktpUrl) emp.ktpUrl = ktpUrl;
 
   if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Menyimpan...'; }
@@ -2579,6 +2813,7 @@ function openEmpCard(outletId,employeeId){
       {icon:'\uD83D\uDD00',label:'Mutasi Outlet',sub:mutCount>0?mutCount+'x dipindah':'Belum pernah',bg:'var(--purple-light)',fn:function(){closeEmpCard();openMutasiModal(outletId,employeeId);}},
       {icon:'\u2139\uFE0F',label:'Data Diri',sub:emp.profileData&&emp.profileData.updatedAt?'Sudah diisi':'Belum diisi',bg:'var(--blue-light)',fn:function(){closeEmpCard();openProfile(outletId,employeeId);}},
       {icon:'\u270F\uFE0F',label:'Edit Data',sub:'Nama, gaji, kontrak',bg:'var(--amber-light)',fn:function(){closeEmpCard();doEditEmployee(outletId,employeeId);}},
+      {icon:'\uD83D\uDEAA',label:'Karyawan Keluar',sub:'Catat tanggal & alasan',bg:'var(--amber-light)',fn:function(){closeEmpCard();openKeluarModal(outletId,employeeId);}},
       {icon:'\uD83D\uDDD1\uFE0F',label:'Hapus',sub:'Tidak bisa dibatalkan',bg:'var(--red-light)',danger:true,fn:function(){closeEmpCard();doDeleteEmployee(outletId,employeeId);}}
     ];
     actions.forEach(function(a){
@@ -3102,6 +3337,8 @@ async function doDeleteOutlet(outletId){
   var outlet=state.outlets.find(function(o){return o.id===outletId;});if(!outlet)return;
   var cnt=(outlet.employees||[]).length;
   var msg='Hapus outlet "'+outlet.name+'"?'+(cnt>0?' Termasuk '+cnt+' karyawan.':'');
+  var out=(outlet.keluar||[]).length;
+  if(out>0)msg+=' Riwayat '+out+' karyawan keluar juga ikut terhapus.';
   if(!window.confirm(msg))return;
   var idx=state.outlets.findIndex(function(o){return o.id===outletId;});
   var removed=state.outlets.splice(idx,1)[0];
@@ -3224,6 +3461,7 @@ function doRestoreJson(){
           return{
             id:o.id||uid(),name:safeText(o.name,100)||'Outlet',address:safeText(o.address,200),
             pic:safeText(o.pic,100),phone:safeText(o.phone,30),
+            keluar:Array.isArray(o.keluar)?o.keluar:[],
             employees:(o.employees||[]).map(function(e){
               return{
                 id:e.id||uid(),name:safeText(e.name,100)||'Karyawan',phone:safeText(e.phone,30),
@@ -3370,6 +3608,9 @@ function wireAppButtons(){
   document.getElementById('dataSearch').addEventListener('input', paintDataRows);
   document.getElementById('dataOutlet').addEventListener('change', paintDataRows);
   document.getElementById('dataExport').addEventListener('click', exportDataExcel);
+  document.getElementById('dataAdd').addEventListener('click', function(){ openInputForm(null, null); });
+  document.getElementById('dataModeAktif').addEventListener('click', function(){ setDataMode('aktif'); });
+  document.getElementById('dataModeKeluar').addEventListener('click', function(){ setDataMode('keluar'); });
   var dataInp = document.getElementById('dataImportInput');
   document.getElementById('dataImport').addEventListener('click', function(){ dataInp.value = ''; dataInp.click(); });
   dataInp.addEventListener('change', function(){ if (dataInp.files[0]) importDataExcel(dataInp.files[0]); });

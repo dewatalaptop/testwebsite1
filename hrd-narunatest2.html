@@ -943,6 +943,8 @@ select.input,.select{cursor:pointer;}
         <input type="search" class="input" id="dataSearch" placeholder="Cari nama, No ID, NIK, atau rekening..." aria-label="Cari karyawan">
         <select class="select" id="dataOutlet" aria-label="Pilih outlet"></select>
         <button class="btn btn-primary" id="dataExport">⬇ Download Excel</button>
+        <button class="btn btn-primary" id="dataImport">⬆ Import Excel</button>
+        <input type="file" id="dataImportInput" accept=".xlsx,.xls,.csv" class="hidden">
       </div>
       <div class="data-count" id="dataCount"></div>
       <div class="data-table-wrap"><table class="data-table"><thead id="dataHead"></thead><tbody id="dataBody"></tbody></table></div>
@@ -1615,6 +1617,144 @@ var _profileCtx = { outletId: null, employeeId: null };
 var _profileFrom = 'viewOutlets';
 
 /* ============================================================
+   DATA KARYAWAN: IMPORT EXCEL
+   Hanya melengkapi karyawan yang sudah ada; sel kosong tidak menghapus data lama.
+============================================================ */
+var DATA_HEADERS = {
+  outlet: ['outlet'], noId: ['noid','nomorid','nomorpekerja','idkaryawan'], nama: ['nama','namakaryawan'],
+  masuk: ['tanggalmasuk','tglmasuk'], habis: ['tglhabiskontrak','tanggalhabiskontrak','habiskontrak','akhirkontrak'],
+  statusPkp: ['statuspkp'], nik: ['nik','noktp'], namaBank: ['namabank','bank'],
+  noRek: ['norek','norekening','nomorrekening'], atasNamaRek: ['atasnamarek','atasnamarekening','atasnamanorek','atasnama']
+};
+function headerKey(v) {
+  var k = String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return Object.keys(DATA_HEADERS).find(function(f){ return DATA_HEADERS[f].indexOf(k) !== -1; }) || null;
+}
+
+/* Baris Excel -> objek per kolom. Baris judul dicari di 10 baris pertama tiap sheet. */
+function readDataSheet(wb) {
+  var out = [];
+  wb.SheetNames.forEach(function(sn){
+    var grid = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
+    for (var h = 0; h < Math.min(10, grid.length); h++) {
+      var keys = grid[h].map(headerKey);
+      if (keys.indexOf('nama') === -1) continue;
+      grid.slice(h + 1).forEach(function(cells, i){
+        var row = { baris: i + h + 2 };
+        keys.forEach(function(k, c){ if (k && cells[c] !== '' && cells[c] != null) row[k] = cells[c]; });
+        if (row.nama) out.push(row);
+      });
+      break;
+    }
+  });
+  return out;
+}
+
+function findEmployee(outlets, row) {
+  var all = [];
+  outlets.forEach(function(o){
+    if (row.outlet && normalizeText(o.name) !== normalizeText(row.outlet)) return;
+    (o.employees || []).forEach(function(e){ all.push(e); });
+  });
+  var hit = all.filter(function(e){ return normalizeText(e.name) === normalizeText(row.nama); });
+  if (hit.length !== 1 && row.noId) {
+    hit = (hit.length ? hit : all).filter(function(e){ return String((e.profileData || {}).nomorPekerja || '').trim().toLowerCase() === String(row.noId).trim().toLowerCase(); });
+  }
+  return hit.length === 1 ? hit[0] : null;
+}
+
+/* Menerapkan baris ke salinan data; mengembalikan salinan + ringkasan. */
+function planDataImport(rows) {
+  var outlets = JSON.parse(JSON.stringify(state.outlets));
+  var changed = [], notFound = [], warns = [], same = 0;
+  rows.forEach(function(row){
+    var who = String(row.nama).trim() + (row.outlet ? ' (' + String(row.outlet).trim() + ')' : '');
+    var e = findEmployee(outlets, row);
+    if (!e) { notFound.push('Baris ' + row.baris + ': ' + who); return; }
+    var p = e.profileData || {}, fields = [];
+    function set(key, val, label) { if (val && val !== String(p[key] || '')) { p[key] = val; fields.push(label); } }
+    set('nomorPekerja', safeText(row.noId, 40), 'No ID');
+    set('statusPkp', safeText(row.statusPkp, 40), 'Status PKP');
+    set('namaBank', safeText(row.namaBank, 60), 'Nama Bank');
+    set('atasNamaRek', safeText(row.atasNamaRek, 100), 'Atas Nama');
+    // Excel hanya menyimpan 15 digit: NIK 16 digit dalam sel angka sudah rusak, jadi tidak dipakai.
+    if (typeof row.nik === 'number' && row.nik >= 1e15) warns.push(who + ': NIK tersimpan sebagai angka di Excel, dilewati. Ubah kolom NIK menjadi Text.');
+    else set('nik', safeText(row.nik, 30), 'NIK');
+    if (typeof row.noRek === 'number') {
+      if (row.noRek >= 1e15) warns.push(who + ': No Rek terlalu panjang untuk sel angka, dilewati. Ubah kolom menjadi Text.');
+      else {
+        warns.push(who + ': No Rek berupa angka, cek apakah ada angka 0 di depan yang hilang.');
+        set('noRek', String(row.noRek), 'No Rek');
+      }
+    } else set('noRek', safeText(row.noRek, 30), 'No Rek');
+    if (row.masuk) {
+      var m = parseExcelDate(row.masuk);
+      if (!m) warns.push(who + ': Tanggal Masuk tidak terbaca (pakai hari/bulan/tahun).');
+      else {
+        var x = m.split('-');
+        var lama = p.tglMasukThn ? [p.tglMasukThn, String(p.tglMasukBln || '').padStart(2,'0'), String(p.tglMasukTgl || '').padStart(2,'0')].join('-') : '';
+        if (lama !== m) { p.tglMasukThn = x[0]; p.tglMasukBln = x[1]; p.tglMasukTgl = x[2]; fields.push('Tanggal Masuk'); }
+      }
+    }
+    if (row.habis) {
+      var end = parseExcelDate(row.habis);
+      if (!end) warns.push(who + ': Tgl Habis Kontrak tidak terbaca (pakai hari/bulan/tahun).');
+      else if (end !== e.contractEnd) {
+        if (!e.contractHistory) e.contractHistory = [];
+        e.contractHistory.push({ id: uid(), updatedAt: new Date().toISOString(), oldEnd: e.contractEnd || '', newEnd: end, duration: 0, unit: '', note: 'Import Data Karyawan' });
+        e.contractEnd = end; fields.push('Habis Kontrak');
+      }
+    }
+    if (!fields.length) { same++; return; }
+    p.updatedAt = new Date().toISOString();
+    e.profileData = p;
+    changed.push(who + ' \u2014 ' + fields.join(', '));
+  });
+  return { outlets: outlets, changed: changed, notFound: notFound, warns: warns, same: same };
+}
+
+function importDataExcel(file) {
+  if (typeof XLSX === 'undefined') { showToast('Pustaka Excel belum termuat.', 'error'); return; }
+  var reader = new FileReader();
+  reader.onload = function(ev){
+    try {
+      var rows = readDataSheet(XLSX.read(ev.target.result, { type: 'array' }));
+      if (!rows.length) { showToast('Tidak ada data. Pastikan ada kolom berjudul "Nama".', 'error'); return; }
+      showDataImportPreview(planDataImport(rows));
+    } catch (err) { console.error(err); showToast('Gagal membaca file: ' + err.message, 'error'); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function showDataImportPreview(plan) {
+  openModal('\uD83D\uDCE5 Import Data Karyawan', function(c){
+    function block(title, list) {
+      if (!list.length) return;
+      var h = document.createElement('div'); h.className = 'import-summary-title'; h.textContent = title + ' (' + list.length + ')';
+      var box = document.createElement('div'); box.className = 'import-preview-list'; box.style.marginBottom = '12px';
+      list.forEach(function(t){ var d = document.createElement('div'); d.className = 'import-preview-item'; d.textContent = t; box.appendChild(d); });
+      c.appendChild(h); c.appendChild(box);
+    }
+    var info = document.createElement('p'); info.className = 'data-count';
+    info.textContent = plan.changed.length + ' karyawan akan diperbarui, ' + plan.same + ' tidak berubah, ' + plan.notFound.length + ' tidak ditemukan. Sel kosong tidak menghapus data lama.';
+    c.appendChild(info);
+    block('Diperbarui', plan.changed);
+    block('Tidak ditemukan, dilewati', plan.notFound);
+    block('Perlu dicek', plan.warns);
+  }, async function(){
+    if (!plan.changed.length) { closeModal(); return true; }
+    var before = state.outlets;
+    try {
+      await Backend.saveData(state.currentUser.id, { outlets: plan.outlets });
+      state.outlets = plan.outlets;
+      closeModal(); renderDataView(); requestAnimationFrame(render);
+      showToast(plan.changed.length + ' karyawan diperbarui.', 'success', 5000);
+      return true;
+    } catch (err) { console.error(err); state.outlets = before; showToast('Gagal menyimpan import.', 'error'); return false; }
+  });
+}
+
+/* ============================================================
    DATA KARYAWAN (tabel)
 ============================================================ */
 var DATA_COLS = ['Outlet','No ID','Nama','Tanggal Masuk','Tgl Habis Kontrak','Status PKP','NIK','Nama Bank','No Rek','Atas Nama Rek'];
@@ -1668,7 +1808,7 @@ function paintDataRows() {
     });
   });
   if (!rows.length) { var td = body.insertRow().insertCell(); td.colSpan = DATA_COLS.length; td.textContent = 'Tidak ada karyawan yang cocok.'; }
-  document.getElementById('dataCount').textContent = rows.length + ' karyawan. Klik nama untuk melengkapi data.';
+  document.getElementById('dataCount').textContent = rows.length + ' karyawan. Klik nama untuk melengkapi data, atau Download Excel, isi, lalu Import Excel.';
 }
 
 function exportDataExcel() {
@@ -3230,6 +3370,9 @@ function wireAppButtons(){
   document.getElementById('dataSearch').addEventListener('input', paintDataRows);
   document.getElementById('dataOutlet').addEventListener('change', paintDataRows);
   document.getElementById('dataExport').addEventListener('click', exportDataExcel);
+  var dataInp = document.getElementById('dataImportInput');
+  document.getElementById('dataImport').addEventListener('click', function(){ dataInp.value = ''; dataInp.click(); });
+  dataInp.addEventListener('change', function(){ if (dataInp.files[0]) importDataExcel(dataInp.files[0]); });
 
   /* col switcher */
   ['col1Btn','col2Btn','col3Btn'].forEach(function(id){

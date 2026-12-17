@@ -13,7 +13,7 @@
 // Data TIDAK disentuh: pesan, profil, dan pengaturan tetap utuh.
 // APP_DIBLOKIR = true memaksa blokir dari kode (cadangan bila Firebase tidak bisa dipakai).
 var APP_DIBLOKIR = false;
-var CC_BUILD = '2026-11-27-saklar';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
+var CC_BUILD = '2026-12-18-tanpa-hapus';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
 (function () {
   var IMG = 'assets/images/aplikasi-ditutup.jpg', mode = 'buka', pernahBlok = false;
   var css = document.createElement('style');
@@ -1053,9 +1053,6 @@ button{-webkit-tap-highlight-color:transparent}
       <svg viewBox="0 0 24 24" width="20" height="20" fill="#fff"><path d="M12 12c2.2 0 4-1.8 4-4s-1.8-4-4-4-4 1.8-4 4 1.8 4 4 4zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg>
     </div>
     <h2 id="wa-viewer-title" style="color:#fff;font-size:15px">Kontak</h2>
-    <button class="admin-close-btn" onclick="deleteWaImport()" style="color:#fff" title="Hapus riwayat ini">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
-    </button>
   </div>
   <div id="wa-viewer-body" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 12px 18px;background-image:linear-gradient(rgba(255,255,255,0.35),rgba(255,255,255,0.35)),url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2280%22><rect width=%2280%22 height=%2280%22 fill=%22%23ECE5DD%22/></svg>')"></div>
   <div style="padding:8px 14px;padding-bottom:max(8px,env(safe-area-inset-bottom));text-align:center;background:var(--surface);border-top:1px solid var(--border);flex-shrink:0">
@@ -2099,7 +2096,6 @@ function showMsgActionSheet(msgId,data,bubble,isMe){
   sheet.appendChild(quickRx);
   const divider=document.createElement('div');divider.className='action-sheet-divider';sheet.appendChild(divider);
   const row=document.createElement('div');row.className='action-sheet-row';
-  if(isMe&&data.type==='text'){const b=makeActionBtn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>','Edit',false);b.onclick=()=>{overlay.remove();sheet.remove();startEditMessage(msgId,data,bubble);};row.appendChild(b);}
   const replyB=makeActionBtn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 00-4-4H4"/></svg>','Balas',false);
   replyB.onclick=()=>{overlay.remove();sheet.remove();startReply(msgId,data);};row.appendChild(replyB);
   if(data.type==='text'){const copyB=makeActionBtn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>','Salin',false);copyB.onclick=()=>{overlay.remove();sheet.remove();navigator.clipboard?.writeText(data.content).then(()=>showToast('Disalin \u2713')).catch(()=>{});};row.appendChild(copyB);}
@@ -2108,7 +2104,6 @@ function showMsgActionSheet(msgId,data,bubble,isMe){
   const pinB=makeActionBtn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 00-1.11-1.79l-1.78-.9A2 2 0 0115 10.76V6h1a1 1 0 001-1V4a1 1 0 00-1-1H8a1 1 0 00-1 1v1a1 1 0 001 1h1v4.76a2 2 0 01-1.11 1.79l-1.78.9A2 2 0 005 15.24z"/></svg>',isPinned?'Lepas':'Sematkan',false);
   pinB.onclick=()=>{overlay.remove();sheet.remove();if(isPinned)unpinMessage();else pinMessage(msgId,data._dateId||todayDateStr,data);};
   row.appendChild(pinB);
-  if(isMe){const delB=makeActionBtn('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>','Hapus',true);delB.onclick=()=>{overlay.remove();sheet.remove();deleteMessage(msgId,data,data._dateId||todayDateStr);};row.appendChild(delB);}
   sheet.appendChild(row);
   document.body.appendChild(sheet);
 }
@@ -2702,7 +2697,7 @@ window.runMigration=async()=>{
   }
 };
 
-// ── MSG ACTIONS (hapus/edit/read) ──────────────────
+// ── MSG ACTIONS (read) ──────────────────
 async function markAsRead(msgId,data,dateId){
   if(!currentUser||data.senderId===currentUser.id)return;
   if(data.readBy&&data.readBy[currentUser.id])return;
@@ -2711,56 +2706,6 @@ async function markAsRead(msgId,data,dateId){
     await updateDoc(doc(db,'rooms',APP_CONFIG.roomId,'dates',targetDate,'messages',msgId),
       {['readBy.'+currentUser.id]:true});
   }catch(e){}
-}
-
-function startEditMessage(msgId,data,bubble){
-  // Ganti bubble jadi textarea edit
-  const original=bubble.textContent;
-  bubble.style.padding='4px';
-  bubble.innerHTML='';
-  const wrap=document.createElement('div');wrap.className='msg-edit-wrap';
-  const ta=document.createElement('textarea');ta.className='msg-edit-input';ta.value=original;ta.rows=1;
-  ta.oninput=()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,80)+'px';};
-  const save=document.createElement('button');save.className='msg-edit-save';save.textContent='Simpan';
-  const cancel=document.createElement('button');cancel.className='msg-edit-cancel';cancel.textContent='Batal';
-  save.onclick=async()=>{
-    const newText=ta.value.trim();
-    if(!newText){showToast('Pesan tidak boleh kosong');return;}
-    if(newText===original){bubble.innerHTML='';bubble.textContent=original;bubble.style.padding='';return;}
-    save.disabled=true;save.textContent='...';
-    try{
-      await updateDoc(doc(db,'rooms',APP_CONFIG.roomId,'dates',todayDateStr,'messages',msgId),
-        {content:newText,edited:true,editedAt:serverTimestamp()});
-      bubble.innerHTML='';
-      bubble.style.padding='';
-      bubble.textContent=newText;
-      const editMark=document.createElement('span');editMark.className='msg-edited';editMark.textContent='(diedit)';
-      bubble.appendChild(editMark);
-    }catch(e){showToast('Gagal edit pesan');bubble.innerHTML='';bubble.textContent=original;bubble.style.padding='';}
-  };
-  cancel.onclick=()=>{bubble.innerHTML='';bubble.textContent=original;bubble.style.padding='';};
-  // Enter = simpan (konsisten dengan input pesan utama), Shift+Enter = baris baru, Esc = batal
-  ta.onkeydown=e=>{
-    if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();save.onclick();}
-    else if(e.key==='Escape'){e.preventDefault();cancel.onclick();}
-  };
-  wrap.appendChild(ta);wrap.appendChild(save);wrap.appendChild(cancel);
-  bubble.appendChild(wrap);
-  ta.focus();ta.selectionStart=ta.selectionEnd=ta.value.length;
-}
-
-async function deleteMessage(msgId,data,dateId){
-  if(!confirm('Hapus pesan ini?'))return;
-  const targetDate=dateId||todayDateStr;
-  try{
-    if(data.storagePath)await deleteObject(sRef(storage,data.storagePath)).catch(()=>{});
-    if(data.thumbPath)await deleteObject(sRef(storage,data.thumbPath)).catch(()=>{});
-    await deleteDoc(doc(db,'rooms',APP_CONFIG.roomId,'dates',targetDate,'messages',msgId));
-    if(['photo','video','voice'].includes(data.type))_adminMediaCache[data.type]=null;
-    delete _historyCountCache[targetDate];
-    if(_histDateCounts&&_histDateCounts[targetDate]!==undefined)_histDateCounts[targetDate]=Math.max(0,_histDateCounts[targetDate]-1);
-    showToast('Pesan dihapus');
-  }catch(e){showToast('Gagal hapus pesan');}
 }
 
 // ── PROFILE VIEWER ──────────────────────────
@@ -3170,17 +3115,11 @@ async function loadWaImportsList(){
     snap.forEach(docSnap=>{
       const d=docSnap.data();
       const item=document.createElement('div');item.className='history-item';
-      item.innerHTML='<div class="history-item-left" style="display:flex;align-items:center;gap:10px"><div class="wa-list-item-icon"><svg viewBox="0 0 24 24"><path d="M12 12c2.2 0 4-1.8 4-4s-1.8-4-4-4-4 1.8-4 4 1.8 4 4 4zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></div><div><h4></h4><p></p></div></div><div style="display:flex;align-items:center;gap:6px"><span class="history-item-badge"></span><button class="wa-delete-mini" title="Hapus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg></button></div>';
+      item.innerHTML='<div class="history-item-left" style="display:flex;align-items:center;gap:10px"><div class="wa-list-item-icon"><svg viewBox="0 0 24 24"><path d="M12 12c2.2 0 4-1.8 4-4s-1.8-4-4-4-4 1.8-4 4 1.8 4 4 4zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></div><div><h4></h4><p></p></div></div><div style="display:flex;align-items:center;gap:6px"><span class="history-item-badge"></span></div>';
       item.querySelector('h4').textContent=d.title||'Chat WhatsApp';
       item.querySelector('p').textContent=(d.firstDate&&d.lastDate)?(d.firstDate+' \u2013 '+d.lastDate):'';
       item.querySelector('.history-item-badge').textContent=(d.messageCount||0)+' pesan';
-      item.onclick=e=>{if(e.target.closest('.wa-delete-mini'))return;closeWaList();setTimeout(()=>openWaViewer(docSnap.id,d),200);};
-      item.querySelector('.wa-delete-mini').onclick=async e=>{
-        e.stopPropagation();
-        if(!confirm('Hapus riwayat "'+(d.title||'Chat WhatsApp')+'"? Tidak bisa dibatalkan.'))return;
-        await deleteWaImportById(docSnap.id);
-        loadWaImportsList();
-      };
+      item.onclick=()=>{closeWaList();setTimeout(()=>openWaViewer(docSnap.id,d),200);};
       list.appendChild(item);
     });
   }catch(e){
@@ -3398,30 +3337,6 @@ window.openWaViewer=async(importId,meta)=>{
 };
 window.closeWaViewer=()=>{el('wa-viewer').classList.add('hidden');_waCurrentImportId=null;};
 
-async function deleteWaImportById(importId){
-  try{
-    const msgsSnap=await getDocs(collection(db,'rooms',APP_CONFIG.roomId,'waImports',importId,'messages'));
-    const docs=msgsSnap.docs;
-    for(let i=0;i<docs.length;i+=400){
-      const batch=writeBatch(db);
-      docs.slice(i,i+400).forEach(d=>batch.delete(d.ref));
-      await batch.commit();
-    }
-    await deleteDoc(doc(db,'rooms',APP_CONFIG.roomId,'waImports',importId));
-    showToast('Riwayat dihapus');
-  }catch(e){
-    console.error('deleteWaImportById error:',e);
-    showToast('Gagal menghapus riwayat');
-  }
-}
-window.deleteWaImport=async()=>{
-  if(!_waCurrentImportId)return;
-  if(!confirm('Hapus riwayat WhatsApp ini? Tidak bisa dibatalkan.'))return;
-  const id=_waCurrentImportId;
-  closeWaViewer();
-  await deleteWaImportById(id);
-};
-
 // PROFILE
 function renderTypingAvatar(){
   if(!otherUser)return;
@@ -3625,20 +3540,16 @@ async function renderAdminPhotos(body){
   const items=await getAllMedia('photo');
   if(!items.length){body.innerHTML='<div class="admin-empty">\u{1F4F7} Belum ada foto yang dikirim</div>';return;}
   body.innerHTML='';
-  const note=document.createElement('div');note.className='drive-note';note.innerHTML='\u{1F4A1} Pilih foto lalu <b>Hapus</b> untuk bebaskan storage. Untuk backup ke Google Drive, buka tab <b>Lainnya</b>.';body.appendChild(note);
-  const actions=document.createElement('div');actions.className='media-actions';
-  actions.innerHTML='<button class="media-action-btn sel" onclick="toggleSelectAll(\'photo-item\')">Pilih Semua</button><button class="media-action-btn danger" onclick="deleteSelectedMedia()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg> Hapus Dipilih</button>';
-  body.appendChild(actions);
+  const note=document.createElement('div');note.className='drive-note';note.innerHTML='\u{1F4A1} Penghapusan foto dimatikan. Untuk backup ke Google Drive, buka tab <b>Lainnya</b>.';body.appendChild(note);
   const grid=document.createElement('div');grid.className='media-grid';
   items.forEach((item,i)=>{
     const div=document.createElement('div');div.className='media-item';
     div.dataset.idx=i;div.dataset.url=item.content;div.dataset.path=item.storagePath||'';div.dataset.thumbPath=item.thumbPath||'';div.dataset.msgId=item.msgId;div.dataset.dateId=item.dateId;div.dataset.type='photo-item';
     // Grid pakai thumbnail 320px (kalau ada) — bukan foto ukuran penuh — jauh lebih ringan
     // di-load & di-decode untuk ratusan item sekaligus. Lightbox tetap pakai foto penuh.
-    div.innerHTML='<img src="'+esc(safeUrl(item.thumbUrl||item.content))+'" loading="lazy"><div class="media-check"></div>';
+    div.innerHTML='<img src="'+esc(safeUrl(item.thumbUrl||item.content))+'" loading="lazy">';
     const imgEl=div.querySelector('img');imgEl.onload=()=>imgEl.classList.add('loaded');
     imgEl.onclick=()=>openLightbox(item.content);
-    div.querySelector('.media-check').onclick=e=>{e.stopPropagation();toggleMediaSelect(div);};
     grid.appendChild(div);
   });
   body.appendChild(grid);
@@ -3647,10 +3558,7 @@ async function renderAdminVideos(body){
   const items=await getAllMedia('video');
   if(!items.length){body.innerHTML='<div class="admin-empty">\u{1F3AC} Belum ada video yang dikirim</div>';return;}
   body.innerHTML='';
-  const note=document.createElement('div');note.className='drive-note';note.innerHTML='\u{1F4A1} Pilih video lalu <b>Hapus</b> untuk bebaskan storage. Untuk backup ke Google Drive, buka tab <b>Lainnya</b>.';body.appendChild(note);
-  const actions=document.createElement('div');actions.className='media-actions';
-  actions.innerHTML='<button class="media-action-btn sel" onclick="toggleSelectAll(\'video-item\')">Pilih Semua</button><button class="media-action-btn danger" onclick="deleteSelectedMedia()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg> Hapus Dipilih</button>';
-  body.appendChild(actions);
+  const note=document.createElement('div');note.className='drive-note';note.innerHTML='\u{1F4A1} Penghapusan video dimatikan. Untuk backup ke Google Drive, buka tab <b>Lainnya</b>.';body.appendChild(note);
   const grid=document.createElement('div');grid.className='media-grid';
   const playBadge='<div class="media-play-badge"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>';
   items.forEach((item,i)=>{
@@ -3658,15 +3566,14 @@ async function renderAdminVideos(body){
     if(item.thumbUrl){
       // Poster JPEG ringan alih-alih <video preload=metadata> — grid tidak perlu buka
       // koneksi/stream video hanya untuk menampilkan pratinjaunya.
-      div.innerHTML='<img src="'+esc(safeUrl(item.thumbUrl))+'" loading="lazy">'+playBadge+'<div class="media-check"></div>';
+      div.innerHTML='<img src="'+esc(safeUrl(item.thumbUrl))+'" loading="lazy">'+playBadge+'';
       const imgEl=div.querySelector('img');imgEl.onload=()=>imgEl.classList.add('loaded');
       imgEl.onclick=e=>{e.stopPropagation();window.open(item.content,'_blank');};
     }else{
       // Fallback untuk video lama yang dikirim sebelum fitur thumbnail ada
-      div.innerHTML='<video src="'+esc(safeUrl(item.content))+'" muted preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>'+playBadge+'<div class="media-check"></div>';
+      div.innerHTML='<video src="'+esc(safeUrl(item.content))+'" muted preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>'+playBadge+'';
       div.querySelector('video').onclick=e=>{e.stopPropagation();window.open(item.content,'_blank');};
     }
-    div.querySelector('.media-check').onclick=e=>{e.stopPropagation();toggleMediaSelect(div);};
     grid.appendChild(div);
   });
   body.appendChild(grid);
@@ -3675,12 +3582,9 @@ async function renderAdminVoices(body){
   const items=await getAllMedia('voice');
   if(!items.length){body.innerHTML='<div class="admin-empty">\u{1F399}\uFE0F Belum ada pesan suara</div>';return;}
   body.innerHTML='';
-  const note=document.createElement('div');note.className='drive-note';note.textContent='Pilih pesan suara yang ingin dihapus untuk membebaskan storage Firebase.';body.appendChild(note);
-  const actions=document.createElement('div');actions.className='media-actions';
-  actions.innerHTML='<button class="media-action-btn sel" onclick="toggleSelectAll(\'voice-item\')">Pilih Semua</button><button class="media-action-btn danger" onclick="deleteSelectedMedia()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg> Hapus Dipilih</button>';
-  body.appendChild(actions);
+  const note=document.createElement('div');note.className='drive-note';note.textContent='Penghapusan pesan suara dimatikan.';body.appendChild(note);
   const list=document.createElement('div');list.className='voice-list';
-  items.forEach((item,i)=>{const div=document.createElement('div');div.className='voice-admin-item';div.dataset.idx=i;div.dataset.url=item.content;div.dataset.path=item.storagePath||'';div.dataset.msgId=item.msgId;div.dataset.dateId=item.dateId;div.dataset.type='voice-item';const who=item.senderId===currentUser.id?currentUser.name:otherUser.name;div.innerHTML='<div style="font-size:24px">\u{1F399}\uFE0F</div><div class="voice-admin-meta"><h4></h4><p></p></div><div class="v-check"></div>';div.querySelector('h4').textContent=who+' \u2014 '+fmtDur(item.duration||0);div.querySelector('p').textContent=item.dateId;div.onclick=()=>toggleMediaSelect(div);list.appendChild(div);});
+  items.forEach((item,i)=>{const div=document.createElement('div');div.className='voice-admin-item';div.dataset.idx=i;div.dataset.url=item.content;div.dataset.path=item.storagePath||'';div.dataset.msgId=item.msgId;div.dataset.dateId=item.dateId;div.dataset.type='voice-item';const who=item.senderId===currentUser.id?currentUser.name:otherUser.name;div.innerHTML='<div style="font-size:24px">\u{1F399}\uFE0F</div><div class="voice-admin-meta"><h4></h4><p></p></div>';div.querySelector('h4').textContent=who+' \u2014 '+fmtDur(item.duration||0);div.querySelector('p').textContent=item.dateId;list.appendChild(div);});
   body.appendChild(list);
 }
 function renderAdminStickers(body){
@@ -3694,7 +3598,6 @@ function renderAdminStickers(body){
 }
 function toggleMediaSelect(div){const key=div.dataset.idx+'_'+div.dataset.type;if(selectedMedia.has(key)){selectedMedia.delete(key);div.classList.remove('selected');}else{selectedMedia.add(key);div.classList.add('selected');}const mc=div.querySelector('.media-check,.v-check');if(mc)mc.textContent=div.classList.contains('selected')?'\u2713':'';}
 window.toggleSelectAll=type=>{const items=document.querySelectorAll('[data-type="'+type+'"]');const allSel=[...items].every(d=>d.classList.contains('selected'));selectedMedia=new Set();items.forEach(d=>{const key=d.dataset.idx+'_'+type;if(!allSel){d.classList.add('selected');selectedMedia.add(key);}else{d.classList.remove('selected');}const mc=d.querySelector('.media-check,.v-check');if(mc)mc.textContent=d.classList.contains('selected')?'\u2713':'';});};
-window.deleteSelectedMedia=async()=>{const items=document.querySelectorAll('.media-item.selected,.voice-admin-item.selected');if(!items.length){showToast('Pilih media dulu');return;}if(!confirm('Hapus '+items.length+' item? Tidak bisa dibatalkan.'))return;const prog=showProgress('Menghapus '+items.length+' item...');let count=0;for(const div of items){try{if(div.dataset.path)await deleteObject(sRef(storage,div.dataset.path)).catch(()=>{});if(div.dataset.thumbPath)await deleteObject(sRef(storage,div.dataset.thumbPath)).catch(()=>{});if(div.dataset.msgId&&div.dataset.dateId){await deleteDoc(doc(db,'rooms',APP_CONFIG.roomId,'dates',div.dataset.dateId,'messages',div.dataset.msgId)).catch(()=>{});delete _historyCountCache[div.dataset.dateId];if(_histDateCounts&&_histDateCounts[div.dataset.dateId]!==undefined)_histDateCounts[div.dataset.dateId]=Math.max(0,_histDateCounts[div.dataset.dateId]-1);}count++;}catch(e){}}prog.remove();showToast(count+' item dihapus \u2713');selectedMedia=new Set();_adminMediaCache={};await renderAdminTab();};
 // \u2500\u2500 ADMIN: RESET PIN PARTNER (menggantikan reset-PIN publik yang lama) \u2500\u2500
 // Hanya bisa dipicu dari dalam Admin Panel, yang sudah mensyaratkan PIN admin.
 // PIN baru dibuat acak (bukan default tetap) dan hanya ditulis ke Firestore milik

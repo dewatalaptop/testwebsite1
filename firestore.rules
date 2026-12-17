@@ -78,8 +78,8 @@ service cloud.firestore {
                  'thumbUrl','thumbPath'
                ]);
         allow update: if ccBuka() && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['content','edited','editedAt','reactions','readBy']);
-        allow delete: if ccBuka() && isValidUser(resource.data.senderId);
+              .hasOnly(['reactions','readBy']); // isi pesan tidak boleh diubah
+        allow delete: if false; // pesan tidak boleh dihapus
       }
     }
 
@@ -90,7 +90,7 @@ service cloud.firestore {
                'title','createdAt','createdBy','meName','participants',
                'messageCount','firstDate','lastDate'
              ]);
-      allow delete: if ccBuka() && true;
+      allow delete: if false;
 
       match /messages/{waMsgId} {
         allow get, list: if ccBuka() && true;
@@ -100,7 +100,7 @@ service cloud.firestore {
             && request.resource.data.content is string
             && request.resource.data.content.size() <= 20000;
         allow update: if ccBuka() && false;
-        allow delete: if ccBuka() && true;
+        allow delete: if false;
       }
     }
 

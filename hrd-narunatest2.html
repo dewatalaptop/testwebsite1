@@ -318,6 +318,10 @@ select.input,.select{cursor:pointer;}
 .data-table-wrap{overflow:auto;max-height:70vh;background:var(--bg3);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-sm);}
 .data-table{width:100%;border-collapse:collapse;font-size:12.5px;white-space:nowrap;color:var(--text);}
 .data-table th{position:sticky;top:0;background:var(--surface2);text-align:left;padding:10px 12px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--text3);border-bottom:1px solid var(--border);}
+.data-table th.sortable{cursor:pointer;user-select:none;}
+.data-table th.sortable:hover{color:var(--text);}
+.data-table th .sort-ind{display:inline-block;width:12px;margin-left:4px;font-size:9px;color:var(--text3);opacity:.5;}
+.data-table th[aria-sort="ascending"] .sort-ind,.data-table th[aria-sort="descending"] .sort-ind{opacity:1;color:var(--primary,#2563eb);}
 .data-table td{padding:9px 12px;border-bottom:1px solid var(--border);}
 .data-table tbody tr:hover{background:var(--surface2);}
 
@@ -1908,6 +1912,8 @@ var DATA_COLS = ['NO'].concat(DATA_FIELDS.map(function(f){ return f[1]; }));
 var PROFILE_KEYS = { noId:'nomorPekerja', bagian:'bagian', statusPkp:'statusPkp', nik:'nik', tempatLahir:'tempatLahir', pendidikan:'pendidikan',
   namaPendidikan:'namaPendidikan', alamat:'alamat', agama:'agama', namaAyah:'namaAyah', namaIbu:'namaIbu', namaBank:'namaBank', noRek:'noRek', atasNamaRek:'atasNamaRek' };
 var _dataMode = 'aktif';
+/* Urutan tabel: col = nomor kolom (0 = NO, tidak bisa diurutkan), dir = 1 naik / -1 turun. col -1 = urutan awal (outlet lalu nama). */
+var _dataSort = { col: -1, dir: 1 };
 function dataCols() { return _dataMode === 'keluar' ? DATA_COLS.concat(['TANGGAL KELUAR','ALASAN']) : DATA_COLS; }
 
 function isoMasuk(p) {
@@ -1936,13 +1942,25 @@ function dataRows() {
     if (sel && o.id !== sel) return;
     ((_dataMode === 'keluar' ? o.keluar : o.employees) || []).forEach(function(e){
       var v = empValues(o, e);
+      var raw = DATA_FIELDS.map(function(f){ return String(v[f[0]] || ''); });   /* tanggal tetap yyyy-mm-dd supaya urut benar */
+      if (_dataMode === 'keluar') raw.push(String(e.tglKeluar || ''), String(e.alasanKeluar || ''));
       v.masuk = tglIndo(v.masuk); v.habis = tglIndo(v.habis); v.tglLahir = tglIndo(v.tglLahir);
       var cells = DATA_FIELDS.map(function(f){ return String(v[f[0]] || ''); });
       if (_dataMode === 'keluar') cells.push(tglIndo(e.tglKeluar), String(e.alasanKeluar || ''));
-      if (!q || cells.join(' ').toLowerCase().indexOf(q) !== -1) list.push({ outletId: o.id, empId: e.id, cells: cells, sort: o.name + '\u0000' + e.name });
+      if (!q || cells.join(' ').toLowerCase().indexOf(q) !== -1) list.push({ outletId: o.id, empId: e.id, cells: cells, raw: raw, sort: o.name + '\u0000' + e.name });
     });
   });
-  list.sort(function(a,b){ return a.sort.localeCompare(b.sort); });
+  var sc = _dataSort.col - 1;   /* indeks di raw (kolom NO tidak ada di raw) */
+  if (sc >= 0 && sc >= (_dataMode === 'keluar' ? DATA_FIELDS.length + 2 : DATA_FIELDS.length)) sc = -1;
+  list.sort(function(a,b){
+    if (sc >= 0) {
+      var x = a.raw[sc], y = b.raw[sc];
+      if (!x !== !y) return x ? -1 : 1;   /* yang kosong selalu di bawah */
+      var c = x.localeCompare(y, 'id', { numeric: true, sensitivity: 'base' });
+      if (c) return c * _dataSort.dir;
+    }
+    return a.sort.localeCompare(b.sort);
+  });
   list.forEach(function(r, i){ r.cells.unshift(String(i + 1)); });
   return list;
 }
@@ -1959,7 +1977,20 @@ function renderDataView() {
   var tr = head.insertRow();
   document.getElementById('dataImport').classList.toggle('hidden', _dataMode === 'keluar');
   document.getElementById('dataAdd').classList.toggle('hidden', _dataMode === 'keluar');
-  dataCols().concat(['Aksi']).forEach(function(c){ var th = document.createElement('th'); th.textContent = c; tr.appendChild(th); });
+  dataCols().concat(['Aksi']).forEach(function(c, i){
+    var th = document.createElement('th'); th.textContent = c; tr.appendChild(th);
+    if (i === 0 || i === 1 || c === 'Aksi') return;   /* NO, FOTO KTP, Aksi: tidak diurutkan */
+    th.className = 'sortable'; th.tabIndex = 0; th.title = 'Klik untuk mengurutkan';
+    var ind = document.createElement('span'); ind.className = 'sort-ind'; ind.textContent = '\u25B2\u25BC'.charAt(_dataSort.col === i && _dataSort.dir < 0 ? 1 : 0); th.appendChild(ind);
+    if (_dataSort.col === i) th.setAttribute('aria-sort', _dataSort.dir > 0 ? 'ascending' : 'descending');
+    var klik = function(){
+      if (_dataSort.col === i) { if (_dataSort.dir > 0) _dataSort.dir = -1; else _dataSort = { col: -1, dir: 1 }; }
+      else _dataSort = { col: i, dir: 1 };
+      renderDataView();
+    };
+    th.addEventListener('click', klik);
+    th.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); klik(); } });
+  });
   paintDataRows();
 }
 
@@ -1994,7 +2025,7 @@ function paintDataRows() {
     aksi.appendChild(btn);
   });
   if (!rows.length) { var td = body.insertRow().insertCell(); td.colSpan = dataCols().length + 1; td.textContent = _dataMode === 'keluar' && !document.getElementById('dataSearch').value ? 'Belum ada karyawan keluar.' : 'Tidak ada karyawan yang cocok.'; }
-  document.getElementById('dataCount').textContent = rows.length + (_dataMode === 'keluar' ? ' karyawan keluar.' : ' karyawan. Klik Isi Data untuk melengkapi, atau Download Excel, isi, lalu Import Excel.');
+  document.getElementById('dataCount').textContent = rows.length + (_dataMode === 'keluar' ? ' karyawan keluar.' : ' karyawan. Klik judul kolom untuk mengurutkan. Klik Isi Data untuk melengkapi, atau Download Excel, isi, lalu Import Excel.');
 }
 
 function exportDataExcel() {

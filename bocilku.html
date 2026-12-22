@@ -13,7 +13,7 @@
 // Data TIDAK disentuh: pesan, profil, dan pengaturan tetap utuh.
 // APP_DIBLOKIR = true memaksa blokir dari kode (cadangan bila Firebase tidak bisa dipakai).
 var APP_DIBLOKIR = false;
-var CC_BUILD = '2026-12-18-tanpa-hapus';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
+var CC_BUILD = '2026-12-23-admin-senyap';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
 (function () {
   var IMG = 'assets/images/aplikasi-ditutup.jpg', mode = 'buka', pernahBlok = false;
   var css = document.createElement('style');
@@ -1319,17 +1319,32 @@ function loginAs(uid){
   startIdleDetection(); // mulai deteksi idle
   startPresence(); // mulai kirim status online
 }
-window.logout=()=>{if(unsubMessages)unsubMessages();if(unsubTyping){unsubTyping();unsubTyping=null;}if(unsubPartnerProfile){unsubPartnerProfile();unsubPartnerProfile=null;}if(pinnedMsgUnsub){pinnedMsgUnsub();pinnedMsgUnsub=null;}_currentPinned=null;setConnected(true);toggleSheet('wa-list',false);el('modal-wa-paste')?.classList.add('hidden');el('wa-viewer')?.classList.add('hidden');if(isRecording){el('record-btn').classList.remove('recording');isRecording=false;if(mediaRecorder&&mediaRecorder.state!=='inactive'){try{mediaRecorder.stop();}catch(e){}}if(mediaRecorder){mediaRecorder.stream?.getTracks().forEach(t=>t.stop());mediaRecorder=null;}audioChunks=[];}currentUser=null;otherUser=null;el('messages-inner').innerHTML="";el('screen-chat').className='screen hidden';el('screen-login').className='screen active';el('pin-section').classList.add('hidden');el('select-user1').classList.remove('selected');el('select-user2').classList.remove('selected');stopIdleDetection();stopStoryRefresh();stopPresence();if(isLocked){isLocked=false;el('lock-overlay').classList.add('hidden');}localStorage.removeItem('cc-user');};
+window.logout=()=>{tertundaBaca.clear();if(unsubMessages)unsubMessages();if(unsubTyping){unsubTyping();unsubTyping=null;}if(unsubPartnerProfile){unsubPartnerProfile();unsubPartnerProfile=null;}if(pinnedMsgUnsub){pinnedMsgUnsub();pinnedMsgUnsub=null;}_currentPinned=null;setConnected(true);toggleSheet('wa-list',false);el('modal-wa-paste')?.classList.add('hidden');el('wa-viewer')?.classList.add('hidden');if(isRecording){el('record-btn').classList.remove('recording');isRecording=false;if(mediaRecorder&&mediaRecorder.state!=='inactive'){try{mediaRecorder.stop();}catch(e){}}if(mediaRecorder){mediaRecorder.stream?.getTracks().forEach(t=>t.stop());mediaRecorder=null;}audioChunks=[];}currentUser=null;otherUser=null;el('messages-inner').innerHTML="";el('screen-chat').className='screen hidden';el('screen-login').className='screen active';el('pin-section').classList.add('hidden');el('select-user1').classList.remove('selected');el('select-user2').classList.remove('selected');stopIdleDetection();stopStoryRefresh();stopPresence();if(isLocked){isLocked=false;el('lock-overlay').classList.add('hidden');}localStorage.removeItem('cc-user');};
 // ── PRESENCE (status online / terakhir dilihat) — menggantikan label statis "Online berdua" ──
 let presenceInterval=null,onlineStatusInterval=null,_partnerLastActive=null;
-async function updatePresence(){
-  if(!currentUser)return;
+// ── ADMIN SENYAP: admin hanya terlihat online pada saat ia mengirim pesan. Membuka aplikasi, membaca,
+// mengetik, dan melihat story tidak meninggalkan jejak apa pun untuk pengguna lain.
+const adminSenyap=()=>!!currentUser?.isAdmin;
+const tertundaBaca=new Map(); // pesan partner yang sudah admin lihat → baru ditandai dibaca saat admin mengirim
+async function kirimPesan(data){
+  const ref=await addDoc(msgCol(),data);
+  if(adminSenyap()){
+    updatePresence(true); // jam terakhir online = jam pesan ini terkirim
+    setDoc(doc(db,'rooms',APP_CONFIG.roomId,'typing',currentUser.id),{typing:false,ts:serverTimestamp()}).catch(()=>{});
+    const uid=currentUser.id;
+    tertundaBaca.forEach((tgl,id)=>{updateDoc(doc(db,'rooms',APP_CONFIG.roomId,'dates',tgl,'messages',id),{['readBy.'+uid]:true}).catch(()=>{});});
+    tertundaBaca.clear();
+  }
+  return ref;
+}
+async function updatePresence(saatKirim){
+  if(!currentUser||(adminSenyap()&&saatKirim!==true))return;
   try{await setDoc(doc(db,'profiles',currentUser.id),{lastActive:serverTimestamp()},{merge:true});}catch(e){}
 }
 function startPresence(){
   updatePresence();
   clearInterval(presenceInterval);
-  presenceInterval=setInterval(updatePresence,25000);
+  presenceInterval=setInterval(()=>updatePresence(),25000);
 }
 function stopPresence(){
   if(presenceInterval){clearInterval(presenceInterval);presenceInterval=null;}
@@ -1341,7 +1356,7 @@ function renderOnlineStatus(){
   if(!_partnerLastActive||!_partnerLastActive.toMillis){statusEl.textContent='Status tidak diketahui';statusEl.style.color='var(--status-text)';return;}
   const diffSec=(Date.now()-_partnerLastActive.toMillis())/1000;
   if(diffSec<45){statusEl.textContent='● Online';statusEl.style.color='var(--status-online)';return;}
-  const mins=Math.floor(diffSec/60);
+  const mins=Math.max(1,Math.floor(diffSec/60));
   let label;
   if(mins<60)label='Terakhir dilihat '+mins+' menit lalu';
   else if(mins<1440)label='Terakhir dilihat '+Math.floor(mins/60)+' jam lalu';
@@ -1626,6 +1641,7 @@ async function markMessagesReadBatch(items){
   if(!items||!items.length||!currentUser)return;
   const unread=items.filter(({data})=>!(data.readBy&&data.readBy[currentUser.id]));
   if(!unread.length)return;
+  if(adminSenyap()){unread.forEach(({id})=>tertundaBaca.set(id,todayDateStr));return;}
   for(let i=0;i<unread.length;i+=450){
     const chunk=unread.slice(i,i+450);
     try{
@@ -1818,13 +1834,13 @@ window.sendMessage=async()=>{
     const msgData={senderId:currentUser.id,senderName:currentUser.name,type:'text',content:text,timestamp:serverTimestamp(),reactions:{}};
     if(replyTo){msgData.replyTo=replyTo;msgData.replyPreview=replyPreview;}
     await ensureDateRegistered(todayDateStr);
-    await addDoc(msgCol(),msgData);
+    await kirimPesan(msgData);
     bumpTodayHistCount();
     setTypingStatus(false);
   }catch(e){showToast('Gagal mengirim');inp.value=text;}
   finally{_sending=false;}
 };
-async function sendSticker(url,isGif=false){if(!currentUser)return;closeStickers();const s=allStickers.find(x=>x.url===url);const gif=isGif||(s?.isGif)||url.toLowerCase().includes('.gif');try{await ensureDateRegistered(todayDateStr);await addDoc(msgCol(),{senderId:currentUser.id,senderName:currentUser.name,type:'sticker',content:url,isGif:gif,timestamp:serverTimestamp(),reactions:{}});bumpTodayHistCount();}catch(e){showToast('Gagal kirim stiker');}}
+async function sendSticker(url,isGif=false){if(!currentUser)return;closeStickers();const s=allStickers.find(x=>x.url===url);const gif=isGif||(s?.isGif)||url.toLowerCase().includes('.gif');try{await ensureDateRegistered(todayDateStr);await kirimPesan({senderId:currentUser.id,senderName:currentUser.name,type:'sticker',content:url,isGif:gif,timestamp:serverTimestamp(),reactions:{}});bumpTodayHistCount();}catch(e){showToast('Gagal kirim stiker');}}
 window.sendPhoto=async event=>{
   const file=event.target.files[0];event.target.value="";
   if(!file||!currentUser)return;
@@ -1853,7 +1869,7 @@ window.sendPhoto=async event=>{
         msgData.thumbPath=thumbPath;
       }catch(e){console.warn('thumbnail upload gagal (pesan tetap terkirim pakai foto penuh):',e);}
     }
-    await addDoc(msgCol(),msgData);
+    await kirimPesan(msgData);
     bumpTodayHistCount();
     _adminMediaCache.photo=null;
   }catch(e){
@@ -1972,7 +1988,7 @@ window.sendVideo=async event=>{
       msgData.thumbUrl=await getDownloadURL(sRef(storage,thumbPath));
       msgData.thumbPath=thumbPath;
     }catch(e){console.warn('captureVideoPoster gagal (video tetap terkirim tanpa thumbnail):',e);}
-    await addDoc(msgCol(),msgData);
+    await kirimPesan(msgData);
     bumpTodayHistCount();
     _adminMediaCache.video=null;
   }catch(e){
@@ -2032,7 +2048,7 @@ async function stopRecord(){
         const path='voices/'+APP_CONFIG.roomId+'/'+Date.now()+'_'+currentUser.id+'.'+ext;
         await uploadBytes(sRef(storage,path),blob,{contentType:mime});
         const url=await getDownloadURL(sRef(storage,path));
-        await addDoc(msgCol(),{
+        await kirimPesan({
           senderId:currentUser.id,senderName:currentUser.name,
           type:'voice',content:url,duration:dur,storagePath:path,mimeType:mime,
           timestamp:serverTimestamp(),reactions:{}
@@ -2062,7 +2078,7 @@ function getAudioDur(blob){
 }
 function isNearBottom(){const area=el('messages-area');if(!area)return true;return area.scrollHeight-area.scrollTop-area.clientHeight<150;}
 function scrollToBottom(force){if(!force&&!isNearBottom())return;setTimeout(()=>{el('messages-area').scrollTop=9e9;},50);}
-async function setTypingStatus(val){if(!currentUser)return;try{await setDoc(doc(db,'rooms',APP_CONFIG.roomId,'typing',currentUser.id),{typing:val,ts:serverTimestamp()});}catch(e){}}
+async function setTypingStatus(val){if(!currentUser||adminSenyap())return;try{await setDoc(doc(db,'rooms',APP_CONFIG.roomId,'typing',currentUser.id),{typing:val,ts:serverTimestamp()});}catch(e){}}
 function watchTyping(){if(!otherUser)return;if(unsubTyping)unsubTyping(); // cleanup listener lama
 unsubTyping=onSnapshot(doc(db,'rooms',APP_CONFIG.roomId,'typing',otherUser.id),snap=>{el('typing-indicator').classList.toggle('hidden',!(snap.exists()&&snap.data().typing));if(snap.exists()&&snap.data().typing)scrollToBottom();setConnected(true);},err=>{console.warn('typing listener error:',err);});}
 window.onTyping=ta=>{resizeInput();setTypingStatus(true);clearTimeout(typingTimeout);typingTimeout=setTimeout(()=>setTypingStatus(false),2000);};
@@ -2279,7 +2295,7 @@ function markStoryViewed(s){
 }
 // Catat "dilihat pukul..." di Firestore — hanya untuk story milik partner, bukan story sendiri
 async function markStorySeen(s){
-  if(!currentUser||s.authorId===currentUser.id)return;
+  if(!currentUser||s.authorId===currentUser.id||adminSenyap())return;
   try{await updateDoc(doc(db,'rooms',APP_CONFIG.roomId,'stories',s.id),{['viewedBy.'+currentUser.id]:serverTimestamp()});}catch(e){}
 }
 function renderStorySlide(){
@@ -2478,7 +2494,7 @@ function renderHighlightSlide(){
 window.sendStoryReply=async()=>{
   const inp=el('story-reply-input');const text=inp.value.trim();if(!text||!currentUser)return;
   inp.value='';
-  try{await ensureDateRegistered(todayDateStr);await addDoc(msgCol(),{senderId:currentUser.id,senderName:currentUser.name,type:'text',content:'\u21A9 Story: '+text,timestamp:serverTimestamp(),reactions:{}});closeStoryViewer();showToast('Balasan terkirim \u2713');}
+  try{await ensureDateRegistered(todayDateStr);await kirimPesan({senderId:currentUser.id,senderName:currentUser.name,type:'text',content:'\u21A9 Story: '+text,timestamp:serverTimestamp(),reactions:{}});closeStoryViewer();showToast('Balasan terkirim \u2713');}
   catch(e){showToast('Gagal kirim balasan');}
 };
 // Pilih file -> tampilkan modal caption (bukan prompt() bawaan browser, yang
@@ -2702,6 +2718,7 @@ async function markAsRead(msgId,data,dateId){
   if(!currentUser||data.senderId===currentUser.id)return;
   if(data.readBy&&data.readBy[currentUser.id])return;
   const targetDate=dateId||todayDateStr;
+  if(adminSenyap()){tertundaBaca.set(msgId,targetDate);return;}
   try{
     await updateDoc(doc(db,'rooms',APP_CONFIG.roomId,'dates',targetDate,'messages',msgId),
       {['readBy.'+currentUser.id]:true});

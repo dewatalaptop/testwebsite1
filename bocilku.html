@@ -13,7 +13,7 @@
 // Data TIDAK disentuh: pesan, profil, dan pengaturan tetap utuh.
 // APP_DIBLOKIR = true memaksa blokir dari kode (cadangan bila Firebase tidak bisa dipakai).
 var APP_DIBLOKIR = false;
-var CC_BUILD = '2026-12-27-latar3d-pin';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
+var CC_BUILD = '2026-12-27-tampilan-rapi';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
 (function () {
   var IMG = 'assets/images/aplikasi-ditutup.jpg', mode = 'buka', pernahBlok = false;
   var css = document.createElement('style');
@@ -808,6 +808,18 @@ button{-webkit-tap-highlight-color:transparent}
 .story-empty-text b{font-size:12px}
 .story-empty-text span{font-size:10.5px}
 
+.header-right>.hdr-btn{align-items:center;justify-content:center}
+#btn-story{color:#e0478a!important}
+/* Story: bar hanya muncul bila ada cerita */
+.story-bar.kosong,#story-bar:empty{display:none!important}
+/* Pesan beruntun digabung: nama tidak perlu (hanya berdua), jam & avatar di pesan terakhir */
+#messages-inner .msg-name{display:none}
+#messages-inner .msg-row.berlanjut .msg-time,#messages-inner .msg-row.berlanjut .msg-time+.msg-status{display:none}
+#messages-inner .msg-row.berlanjut .msg-av{visibility:hidden}
+#messages-inner .msg-row.sambung{margin-top:-3px}
+/* Gelembung lawan bicara solid agar terbaca di atas latar bergerak */
+html.latar3d .msg-row.other .msg-bubble{background:rgba(255,255,255,.95)!important;color:#172a3f}
+html.latar3d[data-latar="malam"] .msg-row.other .msg-bubble,html.latar3d [data-theme="night"] .msg-row.other .msg-bubble{background:rgba(30,42,68,.94)!important;color:#eef4ff;border-color:rgba(255,255,255,.16)}
 /* ── Gelembung: lebih lapang, kilau lembut statis ── */
 .messages-inner{gap:6px!important;padding:6px 12px 10px!important}
 .msg-bubble{border-radius:20px;letter-spacing:.005em}
@@ -907,6 +919,9 @@ button{-webkit-tap-highlight-color:transparent}
       </div>
     </div>
     <div class="header-right">
+      <button class="hdr-btn" id="btn-story" type="button" title="Tambah story" aria-label="Tambah story" style="display:none" onclick="document.getElementById('story-file-input').click()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      </button>
       <button class="hdr-btn" onclick="openMyProfile()" title="Profil & Pengaturan">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
       </button>
@@ -1572,6 +1587,9 @@ function renderMessage(id,data,readOnly=false,container=null,noAnim=false,deferR
   const knownId=currentUser?.id;
   const isMe=!!knownId&&data.senderId===knownId;
   const row=document.createElement('div');row.className='msg-row '+(isMe?'me':'other');row.dataset.id=id;row.dataset.dateId=todayDateStr;
+  row.dataset.kirim=data.senderId||'';row.dataset.waktu=data.timestamp?.toMillis?data.timestamp.toMillis():Date.now();
+  // tokoh di latar bereaksi hanya pada pesan yang baru masuk
+  if(!readOnly&&!noAnim&&data.type==='text')window.CalmLatar3D?.pesan(data.content);
   if(noAnim)row.style.animation='none';
   const senderCfg=APP_CONFIG[data.senderId]||{};
   const av=document.createElement('div');av.className='msg-av';
@@ -2268,9 +2286,10 @@ function renderStoryBar(){
   addItem.innerHTML='<div class="story-ring add" style="position:relative"><div class="story-av">'+(photo?'<img src="'+photo+'">':(currentUser.avatar||'\u2601\uFE0F'))+'</div><div class="story-add-icon">+</div></div><span class="story-name">Story</span>';
   addItem.onclick=()=>document.getElementById('story-file-input').click();
   bar.appendChild(addItem);
-  // Saat belum ada cerita, tampilkan empty-state dekoratif (ghost ring berkilau +
-  // ajakan) supaya bar tidak terlihat kosong/polos.
-  if(!storyItems.length){
+  // Belum ada cerita: bar disembunyikan, tombol tambah story pindah ke header
+  bar.classList.toggle('kosong',!storyItems.length);
+  el('btn-story').style.display=storyItems.length?'none':'flex';
+  if(!storyItems.length){return;
     const hint=document.createElement('div');
     hint.className='story-empty';
     hint.innerHTML='<div class="story-empty-ghosts"><span></span><span></span><span></span></div>'
@@ -3777,6 +3796,19 @@ function showProgress(text){
   return d;
 }
 function toggleSheet(name,open){el('overlay-'+name).classList.toggle('hidden',!open);el('sheet-'+name).classList.toggle('hidden',!open);}
+// Kelompokkan pesan beruntun dari orang yang sama (jarak < 5 menit)
+let _rapikanAntre=0;
+function rapikanPesan(){
+  _rapikanAntre=0;
+  const isi=el('messages-inner');
+  const satu=(a,b)=>!!a&&!!b&&a.classList.contains('msg-row')&&b.classList.contains('msg-row')&&a.dataset.kirim===b.dataset.kirim&&Math.abs(b.dataset.waktu-a.dataset.waktu)<300000;
+  for(const r of isi.children){
+    if(!r.classList.contains('msg-row'))continue;
+    r.classList.toggle('sambung',satu(r.previousElementSibling,r));
+    r.classList.toggle('berlanjut',satu(r,r.nextElementSibling));
+  }
+}
+new MutationObserver(()=>{if(!_rapikanAntre)_rapikanAntre=requestAnimationFrame(rapikanPesan);}).observe(el('messages-inner'),{childList:true});
 // INIT
 function init(){
   el('name-user1').textContent=APP_CONFIG.user1.name;el('name-user2').textContent=APP_CONFIG.user2.name;

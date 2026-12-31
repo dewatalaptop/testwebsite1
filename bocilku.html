@@ -13,7 +13,7 @@
 // Data TIDAK disentuh: pesan, profil, dan pengaturan tetap utuh.
 // APP_DIBLOKIR = true memaksa blokir dari kode (cadangan bila Firebase tidak bisa dipakai).
 var APP_DIBLOKIR = false;
-var CC_BUILD = '2026-12-28-pin-perangkat';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
+var CC_BUILD = '2026-12-31-rekap';   // ganti nilai ini setiap rilis: perangkat lain memuat ulang otomatis ke versi baru
 (function () {
   var IMG = 'assets/images/aplikasi-ditutup.jpg', mode = 'buka', pernahBlok = false;
   var css = document.createElement('style');
@@ -62,11 +62,13 @@ var CC_BUILD = '2026-12-28-pin-perangkat';   // ganti nilai ini setiap rilis: pe
   document.addEventListener('DOMContentLoaded', function () { kunci(); new MutationObserver(kunci).observe(document.body, { childList: true }); });
   if (document.body) kunci();
   // ===== selalu versi terbaru: cek saat aplikasi dibuka kembali / tiap 3 menit, muat ulang bila ada versi baru =====
+  // jangan memotong film Rekap yang sedang diputar
+  window.muatUlangNanti = function () { if (document.querySelector('#rekap26.putar')) setTimeout(window.muatUlangNanti, 3000); else location.reload(); };
   var cekT = 0;
   function cekVersi() {
     if (Date.now() - cekT < 20000 || !window.fetch) return; cekT = Date.now();
     fetch(location.pathname + '?cb=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
-      var m = /var CC_BUILD = '([^']+)'/.exec(t); if (m && m[1] !== CC_BUILD) location.reload();
+      var m = /var CC_BUILD = '([^']+)'/.exec(t); if (m && m[1] !== CC_BUILD) window.muatUlangNanti();
     }).catch(function () {});
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) cekVersi(); });
@@ -987,7 +989,7 @@ html.latar3d[data-latar="malam"] .msg-row.other .msg-bubble,html.latar3d [data-t
 </div>
 <!-- THEME SHEET -->
 <div class="overlay hidden" id="overlay-theme" onclick="closeTheme()"></div>
-<div class="bottom-sheet hidden" id="sheet-theme"><div class="sheet-handle"></div><h3 class="sheet-title">Pilih Tema &#x1F3A8;</h3><div class="theme-grid" id="theme-grid"></div><button id="btn-latar3d" type="button" onclick="gantiLatar3d()" style="display:block;width:100%;margin-top:12px;padding:12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text-primary);font-weight:700;font-family:inherit">Latar 3D: memuat…</button></div>
+<div class="bottom-sheet hidden" id="sheet-theme"><div class="sheet-handle"></div><h3 class="sheet-title">Pilih Tema &#x1F3A8;</h3><div class="theme-grid" id="theme-grid"></div><button id="btn-rekap26" type="button" onclick="closeTheme();putarRekap26()" style="display:none;width:100%;margin-top:12px;padding:12px;border-radius:14px;border:0;background:linear-gradient(135deg,#ff6f96,#e23d72);color:#fff;font-weight:800;font-family:inherit">💌 Putar Rekap 2026</button><button id="btn-latar3d" type="button" onclick="gantiLatar3d()" style="display:block;width:100%;margin-top:12px;padding:12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text-primary);font-weight:700;font-family:inherit">Latar 3D: memuat…</button></div>
 <!-- STICKER SHEET -->
 <div class="overlay hidden" id="overlay-sticker" onclick="closeStickers()"></div>
 <div class="bottom-sheet hidden" id="sheet-sticker">
@@ -3853,9 +3855,9 @@ function init(){
       if(currentUser&&db){
         setDoc(doc(db,'rooms',APP_CONFIG.roomId,'dates',newDate),
           {created:serverTimestamp(),date:newDate},{merge:true})
-          .catch(()=>{}).finally(()=>location.reload());
+          .catch(()=>{}).finally(()=>window.muatUlangNanti());
       }else{
-        location.reload();
+        window.muatUlangNanti();
       }
     },msToMidnight);
   }
@@ -3907,7 +3909,7 @@ init();
 (function(){
   function label(){var b=document.getElementById('btn-latar3d');if(b&&window.CalmLatar3D)b.textContent='Latar 3D: '+(window.CalmLatar3D.aktif()?'menyala (ketuk untuk mematikan)':'mati (ketuk untuk menyalakan)');}
   window.gantiLatar3d=function(){if(!window.CalmLatar3D)return;window.CalmLatar3D.atur(!window.CalmLatar3D.aktif());label();};
-  window.addEventListener('load',function(){var t=document.createElement('script');t.src='latar-3d.js?v='+encodeURIComponent(CC_BUILD);t.onload=label;t.onerror=function(){document.documentElement.classList.remove('latar3d');};document.body.appendChild(t);});
+  window.addEventListener('load',function(){var t=document.createElement('script');t.src='latar-3d.js?v='+encodeURIComponent(CC_BUILD);t.onload=label;var r=document.createElement('script');r.src='rekap-2026.js?v='+encodeURIComponent(CC_BUILD);document.body.appendChild(r);t.onerror=function(){document.documentElement.classList.remove('latar3d');};document.body.appendChild(t);});
 })();
 </script>
 </body>
